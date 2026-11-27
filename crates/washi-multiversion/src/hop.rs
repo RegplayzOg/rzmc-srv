@@ -1093,6 +1093,34 @@ impl HopTranslator {
         Ok(())
     }
 
+    fn stack_template(&mut self, hop: Hop, r: &mut Reader, w: &mut Writer) -> R<()> {
+        let item = r.varint()?;
+        let count = r.varint()?;
+        if count <= 0 {
+            return Err(Eof);
+        }
+        let mut tmp = Writer::new();
+        tmp.varint(count);
+        tmp.varint(item);
+        let head = tmp.buf.len();
+        tmp.bytes(&r.buf[r.pos..]);
+        let mut inner = Reader::new(&tmp.buf);
+        let mut converted = Writer::new();
+        rw::convert_stack(hop, &mut inner, &mut converted)?;
+        r.pos += inner.pos - head;
+        if hop.to >= 775 {
+            let mut c = Reader::new(&converted.buf);
+            let count = c.varint()?;
+            let item = c.varint()?;
+            w.varint(item);
+            w.varint(count);
+            w.bytes(&converted.buf[c.pos..]);
+        } else {
+            w.bytes(&converted.buf);
+        }
+        Ok(())
+    }
+
     fn slot_display(&mut self, hop: Hop, r: &mut Reader, w: &mut Writer) -> R<()> {
         let t = r.varint()?;
         let name = data::view(hop.from, "slot_display").and_then(|v| v.name(t.max(0) as u32)).ok_or(Eof)?;
@@ -1120,7 +1148,7 @@ impl HopTranslator {
             }
             "minecraft:item_stack" => {
                 w.varint(nt as i32);
-                rw::convert_stack(hop, r, w)?;
+                self.stack_template(hop, r, w)?;
             }
             "minecraft:tag" => {
                 if hop.from == 777 && hop.to == 776 {
@@ -1153,9 +1181,14 @@ impl HopTranslator {
             }
             "minecraft:smithing_trim" => {
                 w.varint(nt as i32);
-                for _ in 0..3 {
+                for _ in 0..2 {
                     self.slot_display(hop, r, w)?;
                 }
+                let pattern = r.varint()?;
+                if pattern == 0 {
+                    return Err(Eof);
+                }
+                w.varint(pattern);
             }
             "minecraft:with_remainder" => {
                 w.varint(nt as i32);
