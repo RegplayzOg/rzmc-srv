@@ -125,6 +125,37 @@ pub enum CommandSender {
     /// Nothingness. Anything sent to this sender is void.
     /// Has the same permissions as that of `CommandBlock`.
     Dummy,
+    Rcon(Arc<CommandOutputBuffer>),
+}
+
+#[derive(Default)]
+pub struct CommandOutputBuffer {
+    lines: std::sync::Mutex<Vec<String>>,
+}
+
+impl CommandOutputBuffer {
+    #[must_use]
+    pub fn new() -> Arc<Self> {
+        Arc::new(Self::default())
+    }
+
+    pub fn push(&self, line: String) {
+        self.lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(line);
+    }
+
+    #[must_use]
+    pub fn take(&self) -> String {
+        let mut lines = self
+            .lines
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let text = lines.join("\n");
+        lines.clear();
+        text
+    }
 }
 
 impl fmt::Display for CommandSender {
@@ -136,6 +167,7 @@ impl fmt::Display for CommandSender {
                 Self::Console => "Server",
                 Self::Player(p) => &p.gameprofile.name,
                 Self::CommandBlock(..) => "@",
+                Self::Rcon(_) => "Rcon",
                 Self::Dummy => "",
             }
         )
@@ -162,6 +194,7 @@ impl CommandSender {
 
                 *last_output = format!("[{}] {}", timestamp, text.get_text());
             }
+            Self::Rcon(buffer) => buffer.push(text.get_text()),
             Self::Dummy => {}
         }
     }
@@ -180,7 +213,7 @@ impl CommandSender {
 
     #[must_use]
     pub const fn is_console(&self) -> bool {
-        matches!(self, Self::Console)
+        matches!(self, Self::Console | Self::Rcon(_))
     }
     #[must_use]
     pub fn as_player(&self) -> Option<Arc<Player>> {
@@ -194,7 +227,7 @@ impl CommandSender {
     #[must_use]
     pub fn permission_lvl(&self) -> PermissionLvl {
         match self {
-            Self::Console => PermissionLvl::Four,
+            Self::Console | Self::Rcon(_) => PermissionLvl::Four,
             Self::Player(p) => p.permission_lvl.load(),
             Self::CommandBlock(..) | Self::Dummy => PermissionLvl::Two,
         }
@@ -203,7 +236,7 @@ impl CommandSender {
     #[must_use]
     pub fn has_permission_lvl(&self, lvl: PermissionLvl) -> bool {
         match self {
-            Self::Console => true,
+            Self::Console | Self::Rcon(_) => true,
             Self::Player(p) => p.permission_lvl.load().ge(&lvl),
             Self::CommandBlock(..) | Self::Dummy => PermissionLvl::Two >= lvl,
         }
@@ -212,7 +245,7 @@ impl CommandSender {
     /// Check if the sender has a specific permission
     pub fn has_permission(&self, server: &Server, node: &str) -> bool {
         match self {
-            Self::Console => true, // Console always has all permissions
+            Self::Console | Self::Rcon(_) => true, // Console always has all permissions
             Self::Player(p) => p.has_permission(server, node),
             Self::CommandBlock(..) | Self::Dummy => {
                 let Some(p) = server.permission_manager.get_permission(node) else {
@@ -230,7 +263,7 @@ impl CommandSender {
     #[must_use]
     pub fn position(&self) -> Option<Vector3<f64>> {
         match self {
-            Self::Console | Self::Dummy => None,
+            Self::Console | Self::Rcon(_) | Self::Dummy => None,
             Self::Player(p) => Some(p.living_entity.entity.pos.load()),
             Self::CommandBlock(c, _) => Some(c.get_position().to_centered_f64()),
         }
@@ -239,7 +272,7 @@ impl CommandSender {
     #[must_use]
     pub fn rotation(&self) -> Option<(f32, f32)> {
         match self {
-            Self::Console | Self::Dummy => None,
+            Self::Console | Self::Rcon(_) | Self::Dummy => None,
             Self::Player(player) => Some(player.rotation()),
             Self::CommandBlock(command_block, world) => {
                 let pos = command_block.get_position();
@@ -267,7 +300,7 @@ impl CommandSender {
         match self {
             // These senders are not bound to a world. Use `world_or_first` to
             // fall back to the first world instead.
-            Self::Console | Self::Dummy => None,
+            Self::Console | Self::Rcon(_) | Self::Dummy => None,
             Self::Player(p) => Some(p.living_entity.entity.world.load_full()),
             Self::CommandBlock(_, w) => Some(w.clone()),
         }
@@ -288,7 +321,7 @@ impl CommandSender {
     #[must_use]
     pub fn get_locale(&self) -> Locale {
         match self {
-            Self::CommandBlock(..) | Self::Console | Self::Dummy => Locale::EnUs, // Default locale for console
+            Self::CommandBlock(..) | Self::Console | Self::Rcon(_) | Self::Dummy => Locale::EnUs, // Default locale for console
             Self::Player(player) => {
                 Locale::from_str(&player.config.load().locale).unwrap_or(Locale::EnUs)
             }
@@ -309,7 +342,7 @@ impl CommandSender {
                     .game_rules
                     .send_command_feedback
             }
-            Self::Console => true,
+            Self::Console | Self::Rcon(_) => true,
             Self::Dummy => false,
         }
     }
@@ -319,7 +352,9 @@ impl CommandSender {
         match self {
             Self::CommandBlock(_, world) => world.level_info.load().game_rules.command_block_output,
             Self::Player(..) => true,
-            Self::Console => BROADCAST_CONSOLE_TO_OPS.load(std::sync::atomic::Ordering::Relaxed),
+            Self::Console | Self::Rcon(_) => {
+                BROADCAST_CONSOLE_TO_OPS.load(std::sync::atomic::Ordering::Relaxed)
+            }
             Self::Dummy => false,
         }
     }
@@ -328,17 +363,17 @@ impl CommandSender {
     pub const fn should_track_output(&self) -> bool {
         match self {
             Self::Dummy => false,
-            Self::Player(..) | Self::Console | Self::CommandBlock(..) => true,
+            Self::Player(..) | Self::Console | Self::Rcon(_) | Self::CommandBlock(..) => true,
         }
     }
 
     #[must_use]
     pub fn into_source(self, server: &Arc<Server>) -> CommandSource {
         match self {
-            Self::Console => {
+            Self::Console | Self::Rcon(_) => {
                 let (world, spawn_point) = Self::get_world_and_spawn_point(server);
                 CommandSource::new(
-                    Self::Console,
+                    self,
                     world,
                     None,
                     spawn_point,

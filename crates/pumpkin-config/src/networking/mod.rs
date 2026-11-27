@@ -1,6 +1,7 @@
 use management::ManagementServerConfig;
 use proxy::ProxyConfig;
 use query::QueryConfig;
+use rcon::RconConfig;
 use serde::{Deserialize, Serialize};
 
 use crate::LANBroadcastConfig;
@@ -23,6 +24,8 @@ pub mod management;
 pub mod proxy;
 /// GS4 Query protocol configuration.
 pub mod query;
+#[allow(missing_docs)]
+pub mod rcon;
 
 /// Packet limiter configuration.
 pub mod packet_limiter;
@@ -37,6 +40,8 @@ pub use packet_limiter::PacketLimiterConfig;
 pub struct NetworkingConfig {
     /// Query protocol settings for server status requests.
     pub query: QueryConfig,
+    #[allow(missing_docs)]
+    pub rcon: RconConfig,
     /// Management server (MSMP) configuration.
     pub management: ManagementServerConfig,
     /// Proxy-related networking settings.

@@ -19,7 +19,7 @@ use crate::net::bedrock::{
 use crate::net::java::JavaClient;
 use crate::net::java::pending::PendingConnection;
 use crate::net::{ClientPlatform, DisconnectReason, PacketHandlerResult, PacketRateLimiter};
-use crate::net::{lan_broadcast::LANBroadcast, management::ManagementServer, query};
+use crate::net::{lan_broadcast::LANBroadcast, management::ManagementServer, query, rcon};
 use crate::plugin::loader::PluginLoader;
 use crate::plugin::server::server_command::ServerCommandEvent;
 use crate::server::{Server, ticker::Ticker};
@@ -365,6 +365,14 @@ impl PumpkinServer {
             server.spawn_task(async move {
                 ManagementServer::run(&management, management_server).await;
             });
+        }
+
+        if server.advanced_config.networking.rcon.enabled {
+            info!("RCON is enabled. Starting...");
+            server.spawn_task(rcon::start_rcon_handler(
+                server.clone(),
+                server.advanced_config.networking.rcon.clone(),
+            ));
         }
 
         if let Some(listener) = &tcp_listener {
