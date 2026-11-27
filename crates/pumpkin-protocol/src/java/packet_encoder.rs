@@ -5,6 +5,7 @@ use pumpkin_util::version::JavaMinecraftVersion;
 use thiserror::Error;
 use tokio::io::{AsyncWrite, AsyncWriteExt};
 
+use crate::java::SharedTranslator;
 use crate::{
     Aes128Cfb8Enc, ClientPacket, CompressionLevel, CompressionThreshold, MAX_PACKET_DATA_SIZE,
     MAX_PACKET_SIZE, PacketEncodeError, VarInt, WritingError, ser::NetworkWriteExt,
@@ -25,6 +26,7 @@ pub struct TCPNetworkEncoder<W: AsyncWrite + Unpin> {
     // Reused compression buffer to avoid allocating a new Vec for each packet.
     compression_scratch: Vec<u8>,
     frame_scratch: Vec<u8>,
+    translator: Option<SharedTranslator>,
 }
 
 impl<W: AsyncWrite + Unpin> TCPNetworkEncoder<W> {
@@ -36,7 +38,12 @@ impl<W: AsyncWrite + Unpin> TCPNetworkEncoder<W> {
             compressor: None,
             compression_scratch: Vec::new(),
             frame_scratch: Vec::new(),
+            translator: None,
         }
+    }
+
+    pub fn set_translator(&mut self, translator: SharedTranslator) {
+        self.translator = Some(translator);
     }
 
     pub const fn set_compression(
@@ -169,8 +176,37 @@ impl<W: AsyncWrite + Unpin> TCPNetworkEncoder<W> {
             .is_some_and(|(threshold, _)| packet_data.len() >= threshold)
     }
 
-    #[allow(clippy::too_many_lines)]
     pub fn frame_packet(
+        &mut self,
+        packet_data: &Bytes,
+        out: &mut Vec<u8>,
+    ) -> Result<(), PacketEncodeError> {
+        let Some(translator) = self.translator.clone() else {
+            return self.frame_single(packet_data, out);
+        };
+        let mut cursor = std::io::Cursor::new(&packet_data[..]);
+        let id = VarInt::decode(&mut cursor)
+            .map_err(|err| PacketEncodeError::Message(err.to_string()))?
+            .0;
+        let body = packet_data.slice(cursor.position() as usize..);
+        let mut translated = Vec::new();
+        translator
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clientbound(washi_protocol::RawPacket { id, body }, &mut translated);
+        for packet in translated {
+            let mut buf = Vec::with_capacity(5 + packet.body.len());
+            VarInt(packet.id)
+                .encode(&mut buf)
+                .map_err(|err| PacketEncodeError::Message(err.to_string()))?;
+            buf.extend_from_slice(&packet.body);
+            self.frame_single(&Bytes::from(buf), out)?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_lines)]
+    fn frame_single(
         &mut self,
         packet_data: &Bytes,
         out: &mut Vec<u8>,
@@ -837,5 +873,72 @@ mod tests {
         let mut frame = vec![1, 2, 3];
         let result = encoder.write_frame(&mut frame).await;
         assert!(result.is_err());
+    }
+}
+
+#[cfg(test)]
+mod translator_tests {
+    use super::*;
+    use crate::java::packet_decoder::TCPNetworkDecoder;
+    use std::sync::{Arc, Mutex};
+    use washi_protocol::{PacketTranslator, RawPacket};
+
+    struct Shifter;
+
+    impl PacketTranslator for Shifter {
+        fn clientbound(&mut self, packet: RawPacket, out: &mut Vec<RawPacket>) {
+            out.push(RawPacket::new(packet.id + 1, packet.body.clone()));
+            out.push(RawPacket::new(packet.id + 2, packet.body));
+        }
+
+        fn serverbound(&mut self, packet: RawPacket, out: &mut Vec<RawPacket>) {
+            if packet.id != 99 {
+                out.push(RawPacket::new(packet.id - 1, packet.body));
+            }
+        }
+    }
+
+    fn shared() -> SharedTranslator {
+        Arc::new(Mutex::new(Box::new(Shifter)))
+    }
+
+    fn frame(id: i32, body: &[u8]) -> Bytes {
+        let mut buf = Vec::new();
+        VarInt(id).encode(&mut buf).unwrap();
+        buf.extend_from_slice(body);
+        Bytes::from(buf)
+    }
+
+    #[tokio::test]
+    async fn encoder_runs_clientbound_translation_before_framing() {
+        let mut sink = Vec::new();
+        {
+            let mut encoder = TCPNetworkEncoder::new(&mut sink);
+            encoder.set_translator(shared());
+            encoder.write_packet(frame(10, b"abc")).await.unwrap();
+            encoder.flush().await.unwrap();
+        }
+        let expected: Vec<u8> = [
+            &[4u8, 11, b'a', b'b', b'c'][..],
+            &[4u8, 12, b'a', b'b', b'c'][..],
+        ]
+        .concat();
+        assert_eq!(sink, expected);
+    }
+
+    #[tokio::test]
+    async fn decoder_runs_serverbound_translation_and_skips_dropped_packets() {
+        let mut wire = Vec::new();
+        for (id, body) in [(50, &b"x"[..]), (99, &b"dropped"[..]), (7, &b"yz"[..])] {
+            let data = frame(id, body);
+            VarInt(data.len() as i32).encode(&mut wire).unwrap();
+            wire.extend_from_slice(&data);
+        }
+        let mut decoder = TCPNetworkDecoder::new(&wire[..]);
+        decoder.set_translator(shared());
+        let first = decoder.get_raw_packet().await.unwrap();
+        assert_eq!((first.id, &first.payload[..]), (49, &b"x"[..]));
+        let second = decoder.get_raw_packet().await.unwrap();
+        assert_eq!((second.id, &second.payload[..]), (6, &b"yz"[..]));
     }
 }

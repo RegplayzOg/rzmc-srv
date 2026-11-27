@@ -2,14 +2,33 @@
 use super::*;
 
 impl PendingConnection {
-    /// Registries and tags are sent in the 26.3 format; for older clients the multiversion
-    /// plugin rewrites them in `JavaConnectionPacketSentEvent`.
     pub async fn handle_known_packs(&mut self, server: &Server) {
         let version = CURRENT_MC_VERSION;
         let synced = server.datapack_manager.get_all_synced_registries();
+        let translated = self.version.load() != CURRENT_MC_VERSION;
         for reg in &synced {
-            self.send_packet_now(&CRegistryData::new(&reg.registry_id, &reg.registry_entries))
-                .await;
+            if translated {
+                let entries: Vec<_> = reg
+                    .registry_entries
+                    .iter()
+                    .map(|entry| pumpkin_data::registry::RegistryEntryData {
+                        entry_id: entry.entry_id.clone(),
+                        data: if washi_multiversion::is_vanilla_entry(
+                            &reg.registry_id,
+                            &entry.entry_id,
+                        ) {
+                            None
+                        } else {
+                            entry.data.clone()
+                        },
+                    })
+                    .collect();
+                self.send_packet_now(&CRegistryData::new(&reg.registry_id, &entries))
+                    .await;
+            } else {
+                self.send_packet_now(&CRegistryData::new(&reg.registry_id, &reg.registry_entries))
+                    .await;
+            }
         }
         let mut tags = Vec::new();
         for &key in pumpkin_data::tag::RegistryKey::NETWORK_KEYS {

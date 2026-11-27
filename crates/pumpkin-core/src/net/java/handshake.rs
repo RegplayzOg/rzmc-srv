@@ -2,12 +2,17 @@ use pumpkin_data::{
     packet::{CURRENT_MC_VERSION, LOWEST_SUPPORTED_MC_VERSION},
     translation,
 };
-use pumpkin_protocol::{ConnectionState, java::server::handshake::SHandShake};
+use pumpkin_protocol::{
+    ConnectionState,
+    java::{SharedTranslator, server::handshake::SHandShake},
+};
 use pumpkin_util::{text::TextComponent, version::JavaMinecraftVersion};
 use tracing::debug;
 
 use crate::{net::java::pending::PendingConnection, server::Server};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
+use washi_multiversion::Phase;
+use washi_protocol::PacketTranslator;
 
 impl PendingConnection {
     pub async fn handle_handshake(&mut self, server: &Arc<Server>, handshake: SHandShake) {
@@ -37,6 +42,7 @@ impl PendingConnection {
                 .java_versions
                 .admits_protocol(protocol)
             {
+                self.install_translator(protocol);
                 return;
             }
             if protocol < LOWEST_SUPPORTED_MC_VERSION.protocol_version() as u32 {
@@ -55,5 +61,21 @@ impl PendingConnection {
                 .await;
             }
         }
+    }
+
+    fn install_translator(&mut self, protocol: u32) {
+        let Ok(protocol) = i32::try_from(protocol) else {
+            return;
+        };
+        if protocol == CURRENT_MC_VERSION.protocol_version() {
+            return;
+        }
+        let Some(pipeline) = washi_multiversion::Pipeline::new(protocol, Phase::Login) else {
+            return;
+        };
+        let translator: SharedTranslator =
+            Arc::new(Mutex::new(Box::new(pipeline) as Box<dyn PacketTranslator>));
+        self.network_writer.set_translator(translator.clone());
+        self.network_reader.set_translator(translator);
     }
 }

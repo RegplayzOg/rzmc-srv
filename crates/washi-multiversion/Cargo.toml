@@ -1,0 +1,18 @@
+[package]
+name = "washi-multiversion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+washi-protocol = { path = "../washi-protocol" }
+washi-nbt = { path = "../washi-nbt" }
+washi-components = { path = "../washi-components" }
+bytes.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true

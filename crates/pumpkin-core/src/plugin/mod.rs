@@ -17,6 +17,7 @@ use tokio::{
     task::JoinHandle,
 };
 use tracing::{debug, error, info, warn};
+use pumpkin_util::version::JavaMinecraftVersion;
 
 pub mod api;
 pub mod cache;
@@ -245,11 +246,22 @@ impl PluginManager {
     pub fn new(extra_loaders: Vec<Arc<dyn PluginLoader>>) -> Self {
         let mut loaders: Vec<Arc<dyn PluginLoader>> = vec![Arc::new(NativePluginLoader)];
         loaders.extend(extra_loaders);
+        let java_versions = Arc::new(JavaVersions::new());
+        if washi_multiversion::DATA_PRESENT {
+            java_versions.register(
+                "washi-multiversion",
+                [
+                    JavaMinecraftVersion::V_1_21_11,
+                    JavaMinecraftVersion::V_26_1,
+                    JavaMinecraftVersion::V_26_2,
+                ],
+            );
+        }
         Self {
             plugins: SyncRwLock::new(Vec::new()),
             loaders: RwLock::new(loaders),
             handlers: Arc::new(ArcSwap::from_pointee(HashMap::new())),
-            java_versions: Arc::new(JavaVersions::new()),
+            java_versions,
             bedrock_versions: Arc::new(BedrockVersions::new()),
             unloaded_files: RwLock::new(HashSet::new()),
             services: Arc::new(RwLock::new(HashMap::new())),

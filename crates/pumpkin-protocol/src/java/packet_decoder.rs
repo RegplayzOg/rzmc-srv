@@ -4,6 +4,7 @@ use aes::cipher::KeyIvInit;
 use bytes::BytesMut;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
+use crate::java::SharedTranslator;
 use crate::{
     Aes128Cfb8Dec, CompressionThreshold, MAX_PACKET_DATA_SIZE, MAX_PACKET_SIZE, PacketDecodeError,
     RawPacket, ReadingError, StreamDecryptor, VarInt,
@@ -54,6 +55,8 @@ pub struct TCPNetworkDecoder<R: AsyncRead + Unpin> {
     compression: Option<CompressionThreshold>,
     payload_scratch: BytesMut,
     compressed_scratch: Vec<u8>,
+    translator: Option<SharedTranslator>,
+    translated: std::collections::VecDeque<RawPacket>,
 }
 
 impl<R: AsyncRead + Unpin> TCPNetworkDecoder<R> {
@@ -63,7 +66,13 @@ impl<R: AsyncRead + Unpin> TCPNetworkDecoder<R> {
             compression: None,
             payload_scratch: BytesMut::new(),
             compressed_scratch: Vec::new(),
+            translator: None,
+            translated: std::collections::VecDeque::new(),
         }
+    }
+
+    pub fn set_translator(&mut self, translator: SharedTranslator) {
+        self.translator = Some(translator);
     }
 
     pub const fn set_compression(&mut self, threshold: CompressionThreshold) {
@@ -90,8 +99,36 @@ impl<R: AsyncRead + Unpin> TCPNetworkDecoder<R> {
         Ok(())
     }
 
-    #[expect(clippy::too_many_lines)]
     pub async fn get_raw_packet(&mut self) -> Result<RawPacket, PacketDecodeError> {
+        loop {
+            if let Some(packet) = self.translated.pop_front() {
+                return Ok(packet);
+            }
+            let packet = self.read_raw_packet().await?;
+            let Some(translator) = self.translator.clone() else {
+                return Ok(packet);
+            };
+            let mut out = Vec::new();
+            translator
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .serverbound(
+                    washi_protocol::RawPacket {
+                        id: packet.id,
+                        body: packet.payload,
+                    },
+                    &mut out,
+                );
+            self.translated
+                .extend(out.into_iter().map(|translated| RawPacket {
+                    id: translated.id,
+                    payload: translated.body,
+                }));
+        }
+    }
+
+    #[expect(clippy::too_many_lines)]
+    async fn read_raw_packet(&mut self) -> Result<RawPacket, PacketDecodeError> {
         let reader = self
             .reader
             .as_mut()
