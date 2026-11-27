@@ -23,8 +23,6 @@ use pumpkin_util::{
     version::{BedrockMinecraftVersion, JavaMinecraftVersion},
 };
 use serde::{Deserialize, Deserializer};
-use sha1::Digest;
-use sha2::Sha256;
 use tokio::task::JoinHandle;
 
 use thiserror::Error;
@@ -73,7 +71,8 @@ where
 }
 
 pub fn offline_uuid(username: &str) -> Result<Uuid, uuid::Error> {
-    Uuid::from_slice(&Sha256::digest(username)[..16])
+    let digest = md5::compute(format!("OfflinePlayer:{username}").as_bytes());
+    Ok(uuid::Builder::from_md5_bytes(digest.0).into_uuid())
 }
 
 /// Represents a player's configuration settings.
@@ -769,5 +768,16 @@ mod tests {
         // Underflow protection: decrementing more than current value should clamp to 0
         decrement_pending_bytes(&counter, 100);
         assert_eq!(counter.load(Ordering::Relaxed), 0);
+    }
+}
+
+#[cfg(test)]
+mod offline_uuid_tests {
+    #[test]
+    fn matches_vanilla() {
+        assert_eq!(
+            super::offline_uuid("Offline").unwrap().to_string(),
+            "912c6f84-446d-3039-8711-7608ef7feac4"
+        );
     }
 }

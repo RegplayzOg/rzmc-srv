@@ -43,10 +43,10 @@ impl<'a> ServerPacket<'a> for SLoginStart {
         }
 
         let uuid = uuid.unwrap_or_else(|| {
-            uuid::Uuid::new_v3(
-                &uuid::Uuid::nil(),
-                format!("OfflinePlayer:{name}").as_bytes(),
+            uuid::Builder::from_md5_bytes(
+                md5::compute(format!("OfflinePlayer:{name}").as_bytes()).0,
             )
+            .into_uuid()
         });
 
         Ok(Self { name, uuid })
