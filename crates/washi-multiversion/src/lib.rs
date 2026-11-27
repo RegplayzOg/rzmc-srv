@@ -4,6 +4,7 @@ pub mod data;
 pub mod hop;
 pub mod pipeline;
 pub mod rw;
+pub mod text;
 pub mod wire;
 
 use std::sync::atomic::{AtomicBool, Ordering};

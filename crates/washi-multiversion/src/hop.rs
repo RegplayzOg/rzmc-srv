@@ -151,6 +151,12 @@ impl HopTranslator {
         let mut r = Reader::new(body);
         let mut w = Writer::with_capacity(body.len() + 16);
         let to_has = self.exists_down(phase, name);
+        if crate::text::handles(phase, name) {
+            if to_has {
+                out.push(Pkt { name, body: crate::text::rewrite(hop.to, phase, name, body) });
+            }
+            return Ok(());
+        }
         match (phase, name) {
             (Phase::Login, "login_finished") if hop.from >= 776 && hop.to == 775 => {
                 if body.len() < 16 {

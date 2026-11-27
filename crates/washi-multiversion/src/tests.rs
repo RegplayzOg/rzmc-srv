@@ -1013,3 +1013,137 @@ fn vanilla_26_3_light_updates_translate_to_exact_long_form() {
         assert!(checked > 0, "client {client}: no light_update checked");
     }
 }
+
+fn comp_translate(key: &str, with: Vec<Tag>) -> Tag {
+    let mut c = washi_nbt::Compound::new();
+    c.insert("translate", Tag::String(key.to_owned()));
+    if !with.is_empty() {
+        c.insert("with", Tag::List(washi_nbt::List::from_vec(with).unwrap()));
+    }
+    Tag::Compound(c)
+}
+
+fn system_chat_body(tag: &Tag) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.nbt(tag);
+    w.bool(false);
+    w.into_vec()
+}
+
+fn run_pipeline(client: i32, phase: crate::Phase, name: &str, body: Vec<u8>) -> Vec<u8> {
+    let mut p = crate::Pipeline::new(client, phase).unwrap();
+    let id = data::packet_id(777, phase, data::Dir::Clientbound, name).unwrap();
+    let mut out = Vec::new();
+    washi_protocol::PacketTranslator::clientbound(&mut p, crate::pipeline::raw(id, body), &mut out);
+    assert_eq!(out.len(), 1);
+    assert_eq!(out[0].id, data::packet_id(client, phase, data::Dir::Clientbound, name).unwrap());
+    out[0].body.to_vec()
+}
+
+fn read_comp(body: &[u8]) -> washi_nbt::Compound {
+    let mut r = Reader::new(body);
+    match r.nbt().unwrap() {
+        Tag::Compound(c) => c,
+        other => panic!("not a compound: {other:?}"),
+    }
+}
+
+#[test]
+fn system_chat_gets_fallback_only_for_missing_keys() {
+    if !data::DATA_PRESENT {
+        return;
+    }
+    let missing = comp_translate("commands.time.query.absolute", vec![Tag::String("a".into()), Tag::String("5".into())]);
+    let out = run_pipeline(774, crate::Phase::Play, "system_chat", system_chat_body(&missing));
+    let c = read_comp(&out);
+    assert_eq!(c.get_string("translate"), Some("commands.time.query.absolute"));
+    assert_eq!(c.get_string("fallback"), Some("Clock %s is at %s tick(s)"));
+    assert_eq!(*out.last().unwrap(), 0);
+    let present = comp_translate("multiplayer.player.joined", vec![Tag::String("x".into())]);
+    let body = system_chat_body(&present);
+    assert_eq!(run_pipeline(774, crate::Phase::Play, "system_chat", body.clone()), body);
+}
+
+#[test]
+fn existing_fallback_is_kept_and_plain_text_untouched() {
+    if !data::DATA_PRESENT {
+        return;
+    }
+    let mut c = washi_nbt::Compound::new();
+    c.insert("translate", Tag::String("commands.time.query.absolute".into()));
+    c.insert("fallback", Tag::String("custom".into()));
+    let out = run_pipeline(774, crate::Phase::Play, "system_chat", system_chat_body(&Tag::Compound(c.clone())));
+    assert_eq!(read_comp(&out).get_string("fallback"), Some("custom"));
+    let plain = system_chat_body(&Tag::String("hello".into()));
+    assert_eq!(run_pipeline(774, crate::Phase::Play, "system_chat", plain.clone()), plain);
+}
+
+#[test]
+fn nested_with_and_extra_components_get_fallbacks() {
+    if !data::DATA_PRESENT {
+        return;
+    }
+    let inner = comp_translate("commands.time.query.absolute", vec![]);
+    let mut extra_child = washi_nbt::Compound::new();
+    extra_child.insert("translate", Tag::String("commands.time.query.absolute".into()));
+    let mut root = match comp_translate("multiplayer.player.joined", vec![inner]) {
+        Tag::Compound(c) => c,
+        _ => unreachable!(),
+    };
+    root.insert("extra", Tag::List(washi_nbt::List::from_vec(vec![Tag::Compound(extra_child)]).unwrap()));
+    let out = run_pipeline(774, crate::Phase::Play, "system_chat", system_chat_body(&Tag::Compound(root)));
+    let c = read_comp(&out);
+    assert!(c.get_string("fallback").is_none());
+    let with = c.get_list("with").unwrap();
+    let Some(Tag::Compound(w0)) = with.get(0) else { panic!() };
+    assert_eq!(w0.get_string("fallback"), Some("Clock %s is at %s tick(s)"));
+    let Some(Tag::Compound(e0)) = c.get_list("extra").unwrap().get(0) else { panic!() };
+    assert_eq!(e0.get_string("fallback"), Some("Clock %s is at %s tick(s)"));
+}
+
+#[test]
+fn tab_list_and_boss_event_names_are_rewritten() {
+    if !data::DATA_PRESENT {
+        return;
+    }
+    let missing = comp_translate("commands.time.query.absolute", vec![]);
+    let mut w = Writer::new();
+    w.nbt(&missing);
+    w.nbt(&Tag::String("footer".into()));
+    let out = run_pipeline(774, crate::Phase::Play, "tab_list", w.into_vec());
+    assert_eq!(read_comp(&out).get_string("fallback"), Some("Clock %s is at %s tick(s)"));
+    let mut w = Writer::new();
+    w.bytes(&[7u8; 16]);
+    w.varint(0);
+    w.nbt(&missing);
+    w.f32(1.0);
+    w.varint(0);
+    w.varint(0);
+    w.u8(0);
+    let out = run_pipeline(774, crate::Phase::Play, "boss_event", w.into_vec());
+    let mut r = Reader::new(&out);
+    r.uuid().unwrap();
+    assert_eq!(r.varint().unwrap(), 0);
+    let Tag::Compound(c) = r.nbt().unwrap() else { panic!() };
+    assert_eq!(c.get_string("fallback"), Some("Clock %s is at %s tick(s)"));
+    assert_eq!(r.f32().unwrap(), 1.0);
+    assert_eq!(r.remaining(), 3);
+}
+
+#[test]
+fn login_disconnect_json_gets_fallback() {
+    if !data::DATA_PRESENT {
+        return;
+    }
+    let mut w = Writer::new();
+    w.str(r#"{"translate":"commands.time.query.absolute","with":["a","b"]}"#);
+    let out = run_pipeline(774, crate::Phase::Login, "login_disconnect", w.into_vec());
+    let text = Reader::new(&out).str().unwrap().to_owned();
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["fallback"], "Clock %s is at %s tick(s)");
+    assert_eq!(v["with"][1], "b");
+    let mut w = Writer::new();
+    w.str(r#"{"translate":"multiplayer.disconnect.kicked"}"#);
+    let body = w.into_vec();
+    assert_eq!(run_pipeline(774, crate::Phase::Login, "login_disconnect", body.clone()), body);
+}
