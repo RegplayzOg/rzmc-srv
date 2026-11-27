@@ -1105,6 +1105,14 @@ impl DatapackManager {
         ))
     }
 
+    pub fn get_function_tag_values(&self, tag: &str) -> Option<Vec<String>> {
+        self.function_tags
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(tag)
+            .cloned()
+    }
+
     pub fn get_function_names(&self) -> Vec<String> {
         let fns = self
             .functions

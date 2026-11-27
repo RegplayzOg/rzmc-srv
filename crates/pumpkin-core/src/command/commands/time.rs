@@ -109,8 +109,9 @@ impl CommandExecutor for QueryExecutor {
                 let curr_time = level_time.query_daytime();
                 context.source.send_feedback(
                     pumpkin_macros::translate_cross!(
-                        translation::java::COMMANDS_TIME_QUERY,
+                        translation::java::COMMANDS_TIME_QUERY_TIMELINE,
                         translation::bedrock::COMMANDS_TIME_QUERY_DAYTIME,
+                        TextComponent::text("minecraft:day"),
                         TextComponent::text(curr_time.to_string())
                     ),
                     false,
@@ -121,8 +122,9 @@ impl CommandExecutor for QueryExecutor {
                 let curr_time = level_time.query_day();
                 context.source.send_feedback(
                     pumpkin_macros::translate_cross!(
-                        translation::java::COMMANDS_TIME_QUERY,
+                        translation::java::COMMANDS_TIME_QUERY_TIMELINE_REPETITIONS,
                         translation::bedrock::COMMANDS_TIME_QUERY_DAY,
+                        TextComponent::text("minecraft:day"),
                         TextComponent::text(curr_time.to_string())
                     ),
                     false,

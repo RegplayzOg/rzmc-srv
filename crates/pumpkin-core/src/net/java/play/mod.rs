@@ -157,8 +157,8 @@ impl PumpkinError for ChatError {
             ),
             Self::UnsignedChat => Some(
                 TextComponent::translate_cross(
-                    translation::java::MULTIPLAYER_DISCONNECT_UNSIGNED_CHAT,
-                    translation::java::MULTIPLAYER_DISCONNECT_UNSIGNED_CHAT,
+                    translation::java::MULTIPLAYER_DISCONNECT_CHAT_VALIDATION_FAILED,
+                    translation::java::MULTIPLAYER_DISCONNECT_CHAT_VALIDATION_FAILED,
                     [],
                 )
                 .get_text(),
@@ -181,8 +181,8 @@ impl PumpkinError for ChatError {
             ),
             Self::OutOfOrderChat => Some(
                 TextComponent::translate_cross(
-                    translation::java::MULTIPLAYER_DISCONNECT_OUT_OF_ORDER_CHAT,
-                    translation::java::MULTIPLAYER_DISCONNECT_OUT_OF_ORDER_CHAT,
+                    translation::java::MULTIPLAYER_DISCONNECT_CHAT_VALIDATION_FAILED,
+                    translation::java::MULTIPLAYER_DISCONNECT_CHAT_VALIDATION_FAILED,
                     [],
                 )
                 .get_text(),

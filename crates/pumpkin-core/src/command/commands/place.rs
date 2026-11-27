@@ -55,8 +55,8 @@ static STRUCTURE_INVALID: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_PLACE_STRUCTURE_INVALID,
     "commands.place.structure.invalid",
 );
-static FEATURE_INVALID: CommandErrorType<1> = CommandErrorType::new(
-    translation::java::COMMANDS_PLACE_FEATURE_INVALID,
+static FEATURE_INVALID: CommandErrorType<2> = CommandErrorType::new(
+    translation::java::ARGUMENT_RESOURCE_OR_ID_NO_SUCH_ELEMENT,
     "commands.place.feature.invalid",
 );
 
@@ -543,16 +543,25 @@ impl CommandExecutor for PlaceFeatureExecutor {
         let feature_name = feature_id.to_string();
 
         let key = PlacedFeatureKey::from_name(&feature_name).ok_or_else(|| {
-            FEATURE_INVALID.create_without_context(TextComponent::text(feature_name.clone()))
+            FEATURE_INVALID.create_without_context(
+                TextComponent::text(feature_name.clone()),
+                TextComponent::text("minecraft:worldgen/feature"),
+            )
         })?;
 
         let placed = PLACED_FEATURES.get(&key).ok_or_else(|| {
-            FEATURE_INVALID.create_without_context(TextComponent::text(feature_name.clone()))
+            FEATURE_INVALID.create_without_context(
+                TextComponent::text(feature_name.clone()),
+                TextComponent::text("minecraft:worldgen/feature"),
+            )
         })?;
 
         let configured = match &placed.feature {
             Feature::Named(name) => CONFIGURED_FEATURES.get(name).ok_or_else(|| {
-                FEATURE_INVALID.create_without_context(TextComponent::text(feature_name.clone()))
+                FEATURE_INVALID.create_without_context(
+                TextComponent::text(feature_name.clone()),
+                TextComponent::text("minecraft:worldgen/feature"),
+            )
             })?,
             Feature::Inlined(f) => f.as_ref(),
         };

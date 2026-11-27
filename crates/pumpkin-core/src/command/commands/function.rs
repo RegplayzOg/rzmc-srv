@@ -71,22 +71,29 @@ impl CommandExecutor for FunctionExecutor {
 
         // Only the outermost call reports a result, or unwinding prints one line per level.
         if !is_nested_function_call() {
-            let success = if name_str.starts_with('#') {
-                translation::java::COMMANDS_FUNCTION_SUCCESS_MULTIPLE
-            } else {
-                translation::java::COMMANDS_FUNCTION_SUCCESS_SINGLE
-            };
-            context.source.send_feedback(
+            let function_ids = name_str
+                .strip_prefix('#')
+                .and_then(|tag| server.datapack_manager.get_function_tag_values(tag))
+                .filter(|ids| ids.len() != 1);
+            let message = if let Some(ids) = function_ids {
                 TextComponent::translate_cross(
-                    success,
-                    success,
-                    [
-                        TextComponent::text(executed_count.to_string()),
-                        TextComponent::text(name_str.to_string()),
-                    ],
-                ),
-                true,
-            );
+                    translation::java::COMMANDS_FUNCTION_SCHEDULED_MULTIPLE,
+                    translation::java::COMMANDS_FUNCTION_SCHEDULED_MULTIPLE,
+                    [TextComponent::text(ids.join(", "))],
+                )
+            } else {
+                let id = name_str
+                    .strip_prefix('#')
+                    .and_then(|tag| server.datapack_manager.get_function_tag_values(tag))
+                    .and_then(|ids| ids.into_iter().next())
+                    .unwrap_or_else(|| name_str.to_string());
+                TextComponent::translate_cross(
+                    translation::java::COMMANDS_FUNCTION_SCHEDULED_SINGLE,
+                    translation::java::COMMANDS_FUNCTION_SCHEDULED_SINGLE,
+                    [TextComponent::text(id)],
+                )
+            };
+            context.source.send_feedback(message, true);
         }
 
         Ok(executed_count as i32)
