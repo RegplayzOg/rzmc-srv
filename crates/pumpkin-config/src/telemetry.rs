@@ -19,7 +19,7 @@ pub struct TelemetryConfig {
 impl Default for TelemetryConfig {
     fn default() -> Self {
         Self {
-            enabled: true,
+            enabled: false,
             endpoint: "https://telemetry.pumpkinmc.org/v1/heartbeat".to_string(),
             interval_secs: 300,
             public: false,
