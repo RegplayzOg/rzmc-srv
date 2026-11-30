@@ -100,6 +100,48 @@ impl CreeperEntity {
             .set_synced_data(pumpkin_data::tracked_data::creeper::FUSE_ID, VarInt(speed));
     }
 
+    fn spawn_lingering_cloud(&self) {
+        let living = &self.mob_entity.living_entity;
+        let effects: Vec<_> = living
+            .active_effects
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .values()
+            .map(|effect| {
+                (
+                    effect.effect_type,
+                    effect.duration,
+                    effect.amplifier,
+                    effect.ambient,
+                    effect.show_particles,
+                    effect.show_icon,
+                )
+            })
+            .collect();
+        if effects.is_empty() {
+            return;
+        }
+        let entity = &living.entity;
+        let world = entity.world.load();
+        let cloud_entity = Entity::new(
+            world.clone(),
+            entity.pos.load(),
+            &EntityType::AREA_EFFECT_CLOUD,
+        );
+        let cloud = crate::entity::area_effect_cloud::AreaEffectCloudEntity::create(
+            cloud_entity,
+            pumpkin_data::item_stack::ItemStack::new(0, &pumpkin_data::item::Item::GLASS_BOTTLE),
+            effects,
+            300,
+            2.5,
+            20,
+            10,
+            -0.5,
+            0,
+        );
+        world.spawn_entity(cloud);
+    }
+
     pub fn explode(&self) {
         let entity = &self.mob_entity.living_entity.entity;
         let radius = self.explosion_radius.load(Ordering::Relaxed) as f32;
@@ -120,7 +162,7 @@ impl CreeperEntity {
             radius * multiplier,
             crate::world::ExplosionInteraction::Mob,
         );
-        // TODO: spawn area effect cloud with potion effects
+        self.spawn_lingering_cloud();
         entity.remove();
     }
 }
