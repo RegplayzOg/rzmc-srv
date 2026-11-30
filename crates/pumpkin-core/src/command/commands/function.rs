@@ -16,15 +16,15 @@ use crate::data::datapack::{FunctionRunError, is_nested_function_call};
 const DESCRIPTION: &str = "Runs commands found in the corresponding function files.";
 const PERMISSION: &str = "minecraft:command.function";
 
-static ERROR_UNKNOWN_FUNCTION: CommandErrorType<1> = CommandErrorType::new(
+pub(super) static ERROR_UNKNOWN_FUNCTION: CommandErrorType<1> = CommandErrorType::new(
     translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
     translation::java::ARGUMENTS_FUNCTION_UNKNOWN,
 );
 
-static ERROR_CHAIN_LIMIT_EXCEEDED: LiteralCommandErrorType =
+pub(super) static ERROR_CHAIN_LIMIT_EXCEEDED: LiteralCommandErrorType =
     LiteralCommandErrorType::new("Maximum number of nested function calls reached");
 
-static ERROR_COMMAND_CHAIN_LIMIT_EXCEEDED: LiteralCommandErrorType =
+pub(super) static ERROR_COMMAND_CHAIN_LIMIT_EXCEEDED: LiteralCommandErrorType =
     LiteralCommandErrorType::new("Maximum number of commands in a function chain reached");
 
 struct FunctionSuggestionProvider;

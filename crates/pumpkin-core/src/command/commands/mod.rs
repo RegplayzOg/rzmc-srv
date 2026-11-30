@@ -26,6 +26,7 @@ mod difficulty;
 mod effect;
 mod enchant;
 mod execute;
+mod execute_store;
 mod experience;
 mod fetchprofile;
 mod fill;

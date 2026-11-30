@@ -1,5 +1,10 @@
 use pumpkin_data::data_component_impl::EquipmentSlot;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::translation;
+use pumpkin_util::math::position::BlockPos;
+use std::sync::Arc;
+use crate::entity::EntityBase;
+use crate::world::World;
 use pumpkin_inventory::Inventory;
 use pumpkin_inventory::screen_handler::InventoryPlayer;
 use pumpkin_protocol::codec::item_stack_seralizer::ItemStackSerializer;
@@ -36,6 +41,58 @@ const ERROR_NO_SUCH_SLOT: CommandErrorType<1> = CommandErrorType::new(
     translation::java::COMMANDS_ITEM_TARGET_NO_SUCH_SLOT,
     translation::java::COMMANDS_ITEM_TARGET_NO_SUCH_SLOT,
 );
+
+pub(super) fn entity_slot_stack(
+    entity: &Arc<dyn EntityBase>,
+    mojang_slot: usize,
+) -> Option<ItemStack> {
+    if let Some(player) = entity.get_player() {
+        if (200..=226).contains(&mojang_slot) {
+            let ender_slot = mojang_slot - 200;
+            return (ender_slot < player.ender_chest_inventory.size())
+                .then(|| player.ender_chest_inventory.get_stack(ender_slot));
+        }
+        let inventory = player.inventory();
+        let mapped = match mojang_slot {
+            98 => inventory.get_selected_slot() as usize,
+            99 => 40,
+            100 => 36,
+            101 => 37,
+            102 => 38,
+            103 => 39,
+            slot if slot <= 35 => slot,
+            _ => return None,
+        };
+        return (mapped < inventory.size()).then(|| inventory.get_stack(mapped));
+    }
+    let living = entity.get_living_entity()?;
+    let equipment_slot = match mojang_slot {
+        98 => EquipmentSlot::MAIN_HAND,
+        99 => EquipmentSlot::OFF_HAND,
+        100 => EquipmentSlot::FEET,
+        101 => EquipmentSlot::LEGS,
+        102 => EquipmentSlot::CHEST,
+        103 => EquipmentSlot::HEAD,
+        105 => EquipmentSlot::BODY,
+        106 => EquipmentSlot::SADDLE,
+        _ => return None,
+    };
+    let stack = living
+        .entity_equipment
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&equipment_slot);
+    Some(stack)
+}
+
+pub(super) fn block_slot_stack(
+    world: &World,
+    pos: &BlockPos,
+    mojang_slot: usize,
+) -> Option<ItemStack> {
+    let inventory = world.get_block_entity(pos)?.get_inventory()?;
+    (mojang_slot < inventory.size()).then(|| inventory.get_stack(mojang_slot))
+}
 
 struct BlockReplaceExecutor {
     has_count: bool,

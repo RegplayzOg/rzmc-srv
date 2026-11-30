@@ -26,7 +26,10 @@ use crate::command::argument_types::coordinates::vec3::Vec3ArgumentType;
 use crate::command::argument_types::core::string::StringArgumentType;
 use crate::command::argument_types::entity::EntityArgumentType;
 use crate::command::argument_types::entity_anchor::{EntityAnchorArgumentType, EntityAnchorExt};
+use crate::command::argument_types::function::FunctionArgumentType;
 use crate::command::argument_types::identifier::IdentifierArgumentType;
+use crate::command::argument_types::item_predicate::ItemPredicateArgumentType;
+use crate::command::argument_types::slot::SlotsArgumentType;
 use crate::command::argument_types::nbt_path::{NbtPath, NbtPathArgumentType};
 use crate::command::argument_types::objective::ObjectiveArgumentType;
 use crate::command::argument_types::range::{FloatRangeArgumentType, IntRangeArgumentType};
@@ -48,6 +51,7 @@ use crate::command::node::tree::Tree;
 use crate::command::node::{
     CommandExecutor, CommandExecutorResult, RedirectModifier, RedirectModifierResult, Redirection,
 };
+use crate::data::datapack::FunctionRunError;
 use crate::entity::EntityBase;
 use crate::entity::r#type::from_type;
 use crate::world::scoreboard::Scoreboard;
@@ -1107,6 +1111,122 @@ fn execute_on_passengers_modifier(
     Ok(sources)
 }
 
+fn sum_matching(
+    slots: &[usize],
+    predicate: &crate::command::argument_types::item_predicate::ItemPredicate,
+    mut stack_at: impl FnMut(usize) -> Option<pumpkin_data::item_stack::ItemStack>,
+) -> i32 {
+    let mut total = 0i32;
+    for &slot in slots {
+        if let Some(stack) = stack_at(slot)
+            && predicate.test(&stack)
+        {
+            total = total.saturating_add(i32::from(stack.item_count));
+        }
+    }
+    total
+}
+
+fn count_items_entity(context: &CommandContext) -> Result<Option<i32>, CommandSyntaxError> {
+    let targets = EntityArgumentType::get_optional_entities(context, "targets")?;
+    let slots = SlotsArgumentType::get(context, "slots")?;
+    let predicate = ItemPredicateArgumentType::get(context, "item_predicate")?;
+    let mut total = 0i32;
+    for target in &targets {
+        total = total.saturating_add(sum_matching(slots, &predicate, |slot| {
+            crate::command::commands::item::entity_slot_stack(target, slot)
+        }));
+    }
+    Ok((total > 0).then_some(total))
+}
+
+fn count_items_block(context: &CommandContext) -> Result<Option<i32>, CommandSyntaxError> {
+    let pos = BlockPosArgumentType::get_loaded_block_pos(context, "pos")?;
+    let slots = SlotsArgumentType::get(context, "slots")?;
+    let predicate = ItemPredicateArgumentType::get(context, "item_predicate")?;
+    let world = context.source.world();
+    let total = sum_matching(slots, &predicate, |slot| {
+        crate::command::commands::item::block_slot_stack(world, &pos, slot)
+    });
+    Ok((total > 0).then_some(total))
+}
+
+fn count_function(context: &CommandContext) -> Result<Option<i32>, CommandSyntaxError> {
+    let name = FunctionArgumentType::get(context, "name")?;
+    let server = context.server();
+    match server
+        .datapack_manager
+        .execute_function(server, &context.source, name)
+    {
+        Ok(executed) => Ok(Some(i32::try_from(executed).unwrap_or(i32::MAX))),
+        Err(FunctionRunError::ChainLimitExceeded) => Err(
+            crate::command::commands::function::ERROR_CHAIN_LIMIT_EXCEEDED
+                .create_without_context(),
+        ),
+        Err(FunctionRunError::CommandChainLimitExceeded) => Err(
+            crate::command::commands::function::ERROR_COMMAND_CHAIN_LIMIT_EXCEEDED
+                .create_without_context(),
+        ),
+        Err(FunctionRunError::Unknown(_)) => {
+            Err(crate::command::commands::function::ERROR_UNKNOWN_FUNCTION
+                .create_without_context(TextComponent::text(name.to_string())))
+        }
+    }
+}
+
+fn counted_node(
+    builder: RequiredArgumentBuilder,
+    expected: bool,
+    count: fn(&CommandContext) -> Result<Option<i32>, CommandSyntaxError>,
+) -> RequiredArgumentBuilder {
+    builder
+        .fork(
+            Redirection::Root,
+            RedirectModifier::Custom(Arc::new(move |context: &CommandContext| {
+                if count(context)?.is_some() == expected {
+                    Ok(vec![context.source.clone()])
+                } else {
+                    Ok(vec![])
+                }
+            })),
+        )
+        .executes(NumericConditionalExecutor { expected, count })
+}
+
+fn items_node(expected: bool) -> crate::command::argument_builder::LiteralArgumentBuilder {
+    literal("items")
+        .then(
+            literal("entity").then(
+                argument("targets", EntityArgumentType::Entities).then(
+                    argument("slots", SlotsArgumentType).then(counted_node(
+                        argument("item_predicate", ItemPredicateArgumentType),
+                        expected,
+                        count_items_entity,
+                    )),
+                ),
+            ),
+        )
+        .then(
+            literal("block").then(
+                argument("pos", BlockPosArgumentType).then(
+                    argument("slots", SlotsArgumentType).then(counted_node(
+                        argument("item_predicate", ItemPredicateArgumentType),
+                        expected,
+                        count_items_block,
+                    )),
+                ),
+            ),
+        )
+}
+
+fn function_node(expected: bool) -> crate::command::argument_builder::LiteralArgumentBuilder {
+    literal("function").then(counted_node(
+        argument("name", FunctionArgumentType),
+        expected,
+        count_function,
+    ))
+}
+
 #[allow(clippy::too_many_lines)]
 pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistry) {
     registry.register_permission_or_panic(Permission::new(
@@ -1118,6 +1238,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
     let builder = command("execute", DESCRIPTION)
         .requires(PERMISSION)
         .then(literal("run").redirect(Redirection::Root))
+        .then(super::execute_store::store_node())
         .then(
             literal("as").then(argument("targets", EntityArgumentType::Entities).fork(
                 Redirection::Root,
@@ -1253,6 +1374,8 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         )
         .then(
             literal("if")
+                .then(items_node(true))
+                .then(function_node(true))
                 .then(
                     literal("entity").then(
                         argument("entities", EntityArgumentType::Entities)
@@ -1464,6 +1587,8 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         )
         .then(
             literal("unless")
+                .then(items_node(false))
+                .then(function_node(false))
                 .then(
                     literal("entity").then(
                         argument("entities", EntityArgumentType::Entities)
@@ -1787,5 +1912,106 @@ mod tests {
                 assert!(!result.errors.is_empty(), "{input}");
             }
         }
+    }
+
+    #[test]
+    fn store_targets_parse_with_chained_subcommands() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        let mut inputs = Vec::new();
+        for kind in ["result", "success"] {
+            inputs.push(format!("execute store {kind} score @s obj if entity @s"));
+            inputs.push(format!("execute store {kind} bossbar test:bar value if entity @s"));
+            inputs.push(format!("execute store {kind} bossbar test:bar max if entity @s"));
+            for store_type in ["byte", "short", "int", "long", "float", "double"] {
+                inputs.push(format!(
+                    "execute store {kind} storage test:data a.b {store_type} 0.5 if entity @s"
+                ));
+                inputs.push(format!(
+                    "execute store {kind} entity @s Health {store_type} 1 if entity @s"
+                ));
+                inputs.push(format!(
+                    "execute store {kind} block ~ ~ ~ Items[0] {store_type} 1 if entity @s"
+                ));
+            }
+        }
+        inputs.push(
+            "execute store result score @s a store success score @s b as @a run execute if entity @s"
+                .to_string(),
+        );
+        for input in inputs {
+            let result = dispatcher.parse_input(&input, &source);
+            assert!(result.errors.is_empty(), "{input}: {:?}", result.errors);
+            assert_eq!(result.reader.remaining_length(), 0, "{input}");
+        }
+    }
+
+    #[test]
+    fn store_rejects_unknown_types_and_missing_scale() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        for input in [
+            "execute store result storage test:data a bool 1 if entity @s",
+            "execute store result storage test:data a int if entity @s",
+            "execute store result bossbar test:bar color if entity @s",
+            "execute store maybe score @s obj if entity @s",
+        ] {
+            let result = dispatcher.parse_input(input, &source);
+            assert!(
+                !result.errors.is_empty() || result.reader.remaining_length() != 0,
+                "{input}"
+            );
+        }
+    }
+
+    #[test]
+    fn items_and_function_conditions_parse() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        for condition in ["if", "unless"] {
+            for tail in [
+                "items entity @s container.* minecraft:diamond",
+                "items entity @a weapon.mainhand #minecraft:swords",
+                "items entity @s armor.head *",
+                "items block ~ ~ ~ container.5 minecraft:stone",
+                "function test:main",
+            ] {
+                for suffix in ["", " run execute if entity @s"] {
+                    let input = format!("execute {condition} {tail}{suffix}");
+                    let result = dispatcher.parse_input(&input, &source);
+                    assert!(result.errors.is_empty(), "{input}: {:?}", result.errors);
+                    assert_eq!(result.reader.remaining_length(), 0, "{input}");
+                    assert!(result.context.build(&input).command.is_some(), "{input}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn items_reject_unknown_slot_ranges() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        let input = "execute if items entity @s not.a.slot *";
+        let result = dispatcher.parse_input(input, &source);
+        assert!(!result.errors.is_empty() || result.reader.remaining_length() != 0);
+    }
+
+    #[test]
+    fn matching_stacks_are_summed_per_slot() {
+        use crate::command::argument_types::item_predicate::ItemPredicate;
+        use pumpkin_data::item::Item;
+        use pumpkin_data::item_stack::ItemStack;
+        let predicate = ItemPredicate::Item(&Item::DIAMOND);
+        let total = sum_matching(&[0, 1, 2, 3], &predicate, |slot| match slot {
+            0 => Some(ItemStack::new(5, &Item::DIAMOND)),
+            1 => Some(ItemStack::new(7, &Item::STONE)),
+            2 => Some(ItemStack::new(2, &Item::DIAMOND)),
+            _ => None,
+        });
+        assert_eq!(total, 7);
     }
 }
