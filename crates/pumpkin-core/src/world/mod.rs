@@ -449,6 +449,7 @@ impl World {
         chunk_loading.send_change();
         drop(chunk_loading);
 
+        let initial_day_time = level_info.load().day_time;
         Self {
             uuid: Uuid::new_v4(),
             level,
@@ -467,7 +468,11 @@ impl World {
                 5,
                 300,
             )),
-            level_time: std::sync::Mutex::new(LevelTime::new()),
+            level_time: std::sync::Mutex::new({
+                let mut level_time = LevelTime::new();
+                level_time.time_of_day = initial_day_time;
+                level_time
+            }),
             dimension,
             weather: std::sync::Mutex::new(Weather::new()),
             block_registry,

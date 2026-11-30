@@ -630,7 +630,26 @@ impl Server {
         Ok(())
     }
 
+    fn sync_level_clock(&self) {
+        let worlds = self.worlds.load();
+        let Some(overworld) = worlds
+            .iter()
+            .find(|world| world.dimension.minecraft_name == Dimension::OVERWORLD.minecraft_name)
+        else {
+            return;
+        };
+        let day_time = overworld
+            .level_time
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .time_of_day;
+        let mut new_info = (**self.level_info.load()).clone();
+        new_info.day_time = day_time;
+        self.level_info.store(Arc::new(new_info));
+    }
+
     pub fn save_world_info(&self) -> Result<(), WorldInfoError> {
+        self.sync_level_clock();
         let level_data = self.level_info.load();
         self.world_info_writer
             .write_world_info(&level_data, &self.basic_config.get_world_path())
@@ -1070,6 +1089,7 @@ impl Server {
         for world in self.worlds.load().iter() {
             world.shutdown().await;
         }
+        self.sync_level_clock();
         let level_data = self.level_info.load();
         // then lets save the world info
 
