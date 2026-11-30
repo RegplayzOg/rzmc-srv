@@ -180,7 +180,7 @@ impl HopTranslator {
                     let has = r.bool()?;
                     let nbt = if has { Some(r.nbt_raw()?) } else { None };
                     let full: String = if id.contains(':') { id.to_owned() } else { format!("minecraft:{id}") };
-                    if view.id(&full).is_none() && !has {
+                    if view.id(&full).is_none() && (!has || matches!(short, "test_environment" | "test_instance")) {
                         continue;
                     }
                     kept.str(id);
