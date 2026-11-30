@@ -29,6 +29,7 @@ pub mod go_to_wanted_item;
 pub mod goal_selector;
 pub mod golem_random_stroll_in_village;
 pub mod hoglin_retreat;
+pub mod piglin_baby_flee;
 pub mod interact;
 pub mod leap_at_target;
 pub mod llama_follow_caravan;

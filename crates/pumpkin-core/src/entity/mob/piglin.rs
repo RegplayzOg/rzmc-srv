@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicI32, Ordering},
 };
 
+use crate::plugin::api::events::entity::entity_target::TargetReason;
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::Block;
 use pumpkin_data::BlockState;
@@ -31,7 +32,7 @@ use crate::entity::{
         active_target::ActiveTargetGoal, go_to_wanted_item::GoToWantedItemGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
         melee_attack::MeleeAttackGoal, open_door::OpenDoorGoal,
-        ranged_crossbow_attack::RangedCrossbowAttackGoal, revenge::RevengeGoal, swim::SwimGoal,
+        ranged_crossbow_attack::RangedCrossbowAttackGoal, piglin_baby_flee::PiglinBabyFleeGoal, revenge::RevengeGoal, swim::SwimGoal,
         wander_around::WanderAroundGoal,
     },
     mob::{
@@ -63,6 +64,9 @@ pub struct PiglinEntity {
     pub eat_cooldown_timer: AtomicI32,
     pub celebration_timer: AtomicI32,
     pub hunt_cooldown_timer: AtomicI32,
+    pub universal_anger_timer: AtomicI32,
+    pub avoid_timer: AtomicI32,
+    pub avoid_target_id: AtomicI32,
     pub disable_walk_to_admire_timer: AtomicI32,
     pub time_trying_to_reach_item: AtomicI32,
     pub admiring_item: Mutex<Option<ItemStack>>,
@@ -94,6 +98,9 @@ impl PiglinEntity {
             eat_cooldown_timer: AtomicI32::new(0),
             celebration_timer: AtomicI32::new(0),
             hunt_cooldown_timer: AtomicI32::new(0),
+            universal_anger_timer: AtomicI32::new(0),
+            avoid_timer: AtomicI32::new(0),
+            avoid_target_id: AtomicI32::new(-1),
             disable_walk_to_admire_timer: AtomicI32::new(0),
             time_trying_to_reach_item: AtomicI32::new(-1),
             admiring_item: Mutex::new(None),
@@ -118,6 +125,7 @@ impl PiglinEntity {
                 2,
                 Box::new(GoToWantedItemGoal::new(Arc::downgrade(&mob_arc), 1.0)),
             );
+            goal_selector.add_goal(2, Box::new(PiglinBabyFleeGoal::new(1.3)));
             goal_selector.add_goal(3, Box::new(MeleeAttackGoal::new(1.0, true)));
             goal_selector.add_goal(4, Box::new(RangedCrossbowAttackGoal::new(1.0, 8.0)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(1.0)));
@@ -134,6 +142,13 @@ impl PiglinEntity {
                 Box::new(
                     RevengeGoal::new(true)
                         .ignoring(|entity_type| entity_type == &EntityType::PIGLIN)
+                        .ignoring_universal_anger()
+                        .alerting_others()
+                        .raising_alarm_when(|mob| {
+                            mob.cast_any()
+                                .downcast_ref::<PiglinEntity>()
+                                .is_some_and(PiglinEntity::is_baby)
+                        })
                         .alerting_only(|other| {
                             other
                                 .cast_any()
@@ -777,6 +792,67 @@ impl PiglinEntity {
             self.admiring_disabled_timer
                 .store(PiglinAi::ADMIRING_DISABLED_DURATION, Ordering::Relaxed);
         }
+        if self.avoid_target_id.load(Ordering::Relaxed) != attacker_entity.entity_id {
+            self.avoid_timer.store(0, Ordering::Relaxed);
+            self.avoid_target_id.store(-1, Ordering::Relaxed);
+        }
+        if self.is_baby() {
+            self.avoid_target_id
+                .store(attacker_entity.entity_id, Ordering::Relaxed);
+            self.avoid_timer
+                .store(PiglinAi::BABY_FLEE_DURATION, Ordering::Relaxed);
+        }
+        if attacker_entity.entity_type.id == EntityType::PLAYER.id
+            && !attacker.is_spectator()
+            && attacker
+                .get_player()
+                .is_some_and(|player| !player.is_creative())
+            && attacker_entity
+                .world
+                .load()
+                .level_info
+                .load()
+                .game_rules
+                .universal_anger
+        {
+            self.broadcast_universal_anger();
+        }
+    }
+
+    const UNIVERSAL_ANGER_DURATION: i32 = 600;
+
+    fn broadcast_universal_anger(&self) {
+        if self.is_adult() {
+            self.universal_anger_timer
+                .store(Self::UNIVERSAL_ANGER_DURATION, Ordering::Relaxed);
+        }
+        for other in crate::entity::ai::util::goal_utils::nearby_same_type(self) {
+            if let Some(mob) = other.get_mob()
+                && let Some(piglin) = mob.cast_any().downcast_ref::<Self>()
+                && piglin.is_adult()
+            {
+                piglin
+                    .universal_anger_timer
+                    .store(Self::UNIVERSAL_ANGER_DURATION, Ordering::Relaxed);
+            }
+        }
+    }
+
+    #[must_use]
+    pub fn avoid_target(&self) -> Option<Arc<dyn EntityBase>> {
+        let id = self.avoid_target_id.load(Ordering::Relaxed);
+        if id < 0 {
+            return None;
+        }
+        let world = self.mob_entity.living_entity.entity.world.load();
+        world
+            .get_entity_by_id(id)
+            .or_else(|| {
+                world
+                    .get_player_by_id(id)
+                    .map(|player| player as Arc<dyn EntityBase>)
+            })
+            .filter(|target| target.get_entity().is_alive())
     }
 
     pub fn cancel_admiring(&self) {
@@ -1079,6 +1155,21 @@ impl Mob for PiglinEntity {
         }
         if self.hunt_cooldown_timer.load(Ordering::Relaxed) > 0 {
             self.hunt_cooldown_timer.fetch_sub(1, Ordering::Relaxed);
+        }
+        if self.avoid_timer.load(Ordering::Relaxed) > 0 {
+            self.avoid_timer.fetch_sub(1, Ordering::Relaxed);
+        }
+        if self.universal_anger_timer.load(Ordering::Relaxed) > 0 {
+            self.universal_anger_timer.fetch_sub(1, Ordering::Relaxed);
+            if self.is_adult()
+                && self.mob_entity.get_target().is_none()
+                && world.level_info.load().game_rules.universal_anger
+                && let Some(player) = self.nearest_visible_player()
+                && PiglinAi::is_entity_targetable(self, &player)
+                && !player.is_creative()
+            {
+                self.set_mob_target(Some(player), TargetReason::ClosestPlayer);
+            }
         }
         if self.disable_walk_to_admire_timer.load(Ordering::Relaxed) > 0 {
             self.disable_walk_to_admire_timer
