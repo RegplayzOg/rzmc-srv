@@ -43,7 +43,9 @@ impl BlockMetadata for SculkShriekerBlock {
 }
 
 impl SculkShriekerBlock {
-    fn try_get_player(world: &World, entity: &Entity) -> Option<Arc<Player>> {
+    pub const LISTENER_RANGE: i32 = 8;
+
+    pub fn try_get_player(world: &World, entity: &Entity) -> Option<Arc<Player>> {
         if let Some(player) = world.get_player_by_id(entity.entity_id) {
             return Some(player);
         }

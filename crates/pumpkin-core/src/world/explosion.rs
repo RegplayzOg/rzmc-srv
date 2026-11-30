@@ -19,6 +19,7 @@ use pumpkin_util::math::{
 };
 use pumpkin_world::chunk::ChunkData;
 use pumpkin_world::world::BlockAccessor;
+use rand::RngExt;
 use rand::seq::SliceRandom;
 use rustc_hash::FxHashSet;
 
@@ -29,6 +30,7 @@ use crate::{
 };
 
 use super::{BlockFlags, World};
+use crate::block::blocks::fire::FireBlockBase;
 
 /// Defines the type of explosion interaction with the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -382,6 +384,7 @@ pub struct Explosion<'a> {
     large_particle: Particle,
     sound: Sound,
     from_wind_charge: bool,
+    fire: bool,
 }
 
 impl<'a> Explosion<'a> {
@@ -401,6 +404,7 @@ impl<'a> Explosion<'a> {
             large_particle: Particle::ExplosionEmitter,
             sound: Sound::EntityGenericExplode,
             from_wind_charge: false,
+            fire: false,
         }
     }
 
@@ -447,6 +451,12 @@ impl<'a> Explosion<'a> {
     pub fn with_indirect_source(mut self, cause: Option<Arc<dyn EntityBase>>) -> Self {
         self.source_is_indirect = false;
         self.indirect_source = cause;
+        self
+    }
+
+    #[must_use]
+    pub const fn with_fire(mut self) -> Self {
+        self.fire = true;
         self
     }
 
@@ -902,7 +912,7 @@ impl<'a> Explosion<'a> {
         self.damage_entities(world, &chunks);
         drop(chunks);
 
-        match self.block_interaction {
+        let affected = match self.block_interaction {
             BlockInteraction::Keep => blocks.len() as u32,
             BlockInteraction::TriggerBlock => {
                 for pos in &blocks {
@@ -982,9 +992,27 @@ impl<'a> Explosion<'a> {
                 for (pos, stack) in drops {
                     world.drop_stack(&pos, stack);
                 }
-                // TODO: fire
                 blocks.len() as u32
             }
+        };
+        if self.fire {
+            Self::create_fire(world, &blocks);
+        }
+        affected
+    }
+
+    fn create_fire(world: &Arc<World>, blocks: &[BlockPos]) {
+        let mut random = rand::rng();
+        for pos in blocks {
+            if random.random_range(0..3) != 0 || !world.get_block_state(pos).is_air() {
+                continue;
+            }
+            let below = pos.down();
+            if !world.get_block_state(&below).is_solid_render() {
+                continue;
+            }
+            let fire = FireBlockBase::get_fire_type(world, pos);
+            world.set_block_state(pos, fire.default_state.id, BlockFlags::NOTIFY_ALL);
         }
     }
 }

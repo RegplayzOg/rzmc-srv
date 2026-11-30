@@ -1,17 +1,19 @@
 use std::sync::Arc;
 
-use pumpkin_data::BlockStateId;
 use pumpkin_data::block_properties::{
     Axis, CreakingHeartLikeProperties, CreakingHeartState, PaleOakWoodLikeProperties,
 };
 use pumpkin_data::environment_attribute::EnvironmentAttribute;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
+use pumpkin_data::{BlockId, BlockStateId};
 use pumpkin_macros::pumpkin_block;
+use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::BlockFlags;
 
 use crate::block::entities::creaking_heart::CreakingHeartBlockEntity;
 use crate::block::{BlockBehaviour, BrokenArgs, OnNeighborUpdateArgs, OnPlaceArgs, PlacedArgs};
+use crate::world::World;
 
 #[pumpkin_block("minecraft:creaking_heart")]
 pub struct CreakingHeartBlock;
@@ -28,6 +30,30 @@ impl CreakingHeartBlock {
             CreakingHeartState::Awake
         } else {
             CreakingHeartState::Dormant
+        }
+    }
+
+    pub fn refresh_state(world: &Arc<World>, pos: &BlockPos) {
+        let (block, state_id) = world.get_block_and_state_id(pos);
+        if block.id != BlockId::CREAKING_HEART {
+            return;
+        }
+        let mut props = CreakingHeartLikeProperties::from_state_id(state_id);
+        let new_state = if Self::check_active_logs(world.as_ref(), pos, props.axis) {
+            if props.creaking_heart_state == CreakingHeartState::Uprooted {
+                world.play_sound(
+                    Sound::BlockCreakingHeartSpawn,
+                    SoundCategory::Blocks,
+                    &pos.to_f64(),
+                );
+            }
+            Self::active_state(world, pos)
+        } else {
+            CreakingHeartState::Uprooted
+        };
+        if props.creaking_heart_state != new_state {
+            props.creaking_heart_state = new_state;
+            world.set_block_state(pos, props.to_state_id(block), BlockFlags::NOTIFY_ALL);
         }
     }
 
@@ -93,34 +119,7 @@ impl BlockBehaviour for CreakingHeartBlock {
     }
 
     fn on_neighbor_update(&self, args: OnNeighborUpdateArgs<'_>) {
-        {
-            let state_id = args.world.get_block_state_id(args.position);
-            let mut props = CreakingHeartLikeProperties::from_state_id(state_id);
-
-            let active_logs =
-                Self::check_active_logs(args.world.as_ref(), args.position, props.axis);
-            let new_state = if active_logs {
-                if props.creaking_heart_state == CreakingHeartState::Uprooted {
-                    args.world.play_sound(
-                        Sound::BlockCreakingHeartSpawn,
-                        SoundCategory::Blocks,
-                        &args.position.to_f64(),
-                    );
-                }
-                Self::active_state(args.world, args.position)
-            } else {
-                CreakingHeartState::Uprooted
-            };
-
-            if props.creaking_heart_state != new_state {
-                props.creaking_heart_state = new_state;
-                args.world.set_block_state(
-                    args.position,
-                    props.to_state_id(args.block),
-                    BlockFlags::NOTIFY_ALL,
-                );
-            }
-        }
+        Self::refresh_state(args.world, args.position);
     }
 
     fn broken(&self, args: BrokenArgs<'_>) {

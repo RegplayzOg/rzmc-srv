@@ -1,11 +1,22 @@
 use super::BlockEntity;
+use crate::block::blocks::redstone::sculk_sensor::SculkSensorBlock;
+use crate::entity::EntityBase;
+use crate::world::World;
+use crate::world::vibration::{
+    BlockVibrationListener, VibrationInfo, VibrationReceiver, tick_vibration_listener,
+};
+use pumpkin_data::game_event::GameEvent;
+use pumpkin_data::tag;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
+use std::sync::Arc;
 use std::sync::Mutex;
 
 pub struct SculkSensorBlockEntity {
     pub position: BlockPos,
     pub last_vibration_frequency: Mutex<i32>,
+    pub vibration_receiver: VibrationReceiver,
 }
 
 impl BlockEntity for SculkSensorBlockEntity {
@@ -25,6 +36,7 @@ impl BlockEntity for SculkSensorBlockEntity {
         Self {
             position,
             last_vibration_frequency: Mutex::new(last_vibration_frequency),
+            vibration_receiver: VibrationReceiver::new(),
         }
     }
 
@@ -43,18 +55,57 @@ impl BlockEntity for SculkSensorBlockEntity {
         Some(nbt)
     }
 
+    fn tick(&self, world: &Arc<World>) {
+        tick_vibration_listener(self, world, self.position);
+    }
+
     fn as_any(&self) -> &dyn std::any::Any {
         self
+    }
+
+    fn as_vibration_listener(&self) -> Option<&dyn BlockVibrationListener> {
+        Some(self)
     }
 }
 
 impl SculkSensorBlockEntity {
     pub const ID: &'static str = "minecraft:sculk_sensor";
     #[must_use]
-    pub const fn new(position: BlockPos) -> Self {
+    pub fn new(position: BlockPos) -> Self {
         Self {
             position,
             last_vibration_frequency: Mutex::new(0),
+            vibration_receiver: VibrationReceiver::new(),
         }
+    }
+}
+
+impl BlockVibrationListener for SculkSensorBlockEntity {
+    fn vibration_receiver(&self) -> &VibrationReceiver {
+        &self.vibration_receiver
+    }
+
+    fn vibration_range(&self) -> i32 {
+        SculkSensorBlock::LISTENER_RANGE
+    }
+
+    fn listens_to(&self, event: GameEvent) -> bool {
+        tag::GameEvent::MINECRAFT_VIBRATIONS
+            .0
+            .contains(&event.name())
+    }
+
+    fn can_receive_vibration(
+        &self,
+        world: &World,
+        event: GameEvent,
+        source_position: Vector3<f64>,
+        _source: Option<&dyn EntityBase>,
+    ) -> bool {
+        SculkSensorBlock::can_receive_vibration(world, &self.position, event, source_position)
+    }
+
+    fn on_receive_vibration(&self, world: &Arc<World>, info: &VibrationInfo) {
+        SculkSensorBlock::on_receive_vibration(world, &self.position, info);
     }
 }

@@ -92,5 +92,6 @@ impl World {
                 listener.handle_game_event(self, event, context, position);
             });
         }
+        self.dispatch_block_vibrations(event, position, context);
     }
 }

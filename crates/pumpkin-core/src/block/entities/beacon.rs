@@ -4,15 +4,19 @@ use std::any::Any;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use pumpkin_data::Block;
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_world::chunk::ChunkHeightmapType;
 
 use crate::block::entities::BlockEntity;
 use crate::world::World;
 use pumpkin_inventory::{Clearable, Inventory};
+
+const BEAM_BLOCKING_OPACITY: u8 = 15;
 
 pub struct BeaconBlockEntity {
     pub position: BlockPos,
@@ -117,6 +121,16 @@ impl BeaconBlockEntity {
         }
 
         true
+    }
+
+    fn is_beam_clear(&self, world: &World) -> bool {
+        let x = self.position.0.x;
+        let z = self.position.0.z;
+        let top = world.get_heightmap_height(ChunkHeightmapType::WorldSurface, x, z);
+        (self.position.0.y + 1..=top).all(|y| {
+            let (block, state) = world.get_block_and_state(&BlockPos::new(x, y, z));
+            state.opacity < BEAM_BLOCKING_OPACITY || block == &Block::BEDROCK
+        })
     }
 
     pub fn update_base(&self, world: &Arc<World>) -> i32 {
@@ -344,6 +358,10 @@ impl BlockEntity for BeaconBlockEntity {
     fn tick(&self, world: &Arc<World>) {
         // Check properties every 80 ticks matching Java
         if world.get_time_of_day() % 80 == 0 {
+            if !self.is_beam_clear(world) {
+                self.levels.store(0, Ordering::Relaxed);
+                return;
+            }
             let levels = self.update_base(world);
             self.levels.store(levels, Ordering::Relaxed);
 

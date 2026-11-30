@@ -5568,6 +5568,12 @@ impl Player {
         if amount == 0.0 {
             return false;
         }
+        if self.is_sleeping()
+            && !self.get_entity().is_invulnerable_to(&damage_type, cause)
+            && !self.living_entity.is_dead_or_dying()
+        {
+            self.wake_up();
+        }
         self.living_entity
             .damage_with_context(caller, amount, damage_type, position, source, cause)
     }

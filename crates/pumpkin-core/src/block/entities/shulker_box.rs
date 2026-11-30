@@ -1,3 +1,4 @@
+use crossbeam::atomic::AtomicCell;
 use pumpkin_data::data_component_impl::ContainerImpl;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
@@ -14,11 +15,21 @@ use crate::block::viewer::{ViewerCountListener, ViewerCountTracker, ViewerCountT
 use crate::world::World;
 use pumpkin_inventory::{Clearable, Inventory, sync_write_items_to_nbt};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum AnimationStatus {
+    Closed,
+    Opening,
+    Opened,
+    Closing,
+}
+
 pub struct ShulkerBoxBlockEntity {
     pub position: BlockPos,
     pub items: RwLock<[ItemStack; Self::INVENTORY_SIZE]>,
     pub dirty: AtomicBool,
     pub comparator_dirty: AtomicBool,
+    pub animation_status: AtomicCell<AnimationStatus>,
+    pub animation_progress: AtomicCell<f32>,
 
     // Viewer
     pub viewers: ViewerCountTracker,
@@ -43,6 +54,8 @@ impl BlockEntity for ShulkerBoxBlockEntity {
             items: RwLock::new(from_fn(|_| ItemStack::EMPTY.clone())),
             dirty: AtomicBool::new(false),
             comparator_dirty: AtomicBool::new(false),
+            animation_status: AtomicCell::new(AnimationStatus::Closed),
+            animation_progress: AtomicCell::new(0.0),
             viewers: ViewerCountTracker::new(),
             metadata: super::ContainerMetadata::from_nbt(nbt),
         };
@@ -64,6 +77,7 @@ impl BlockEntity for ShulkerBoxBlockEntity {
     }
 
     fn tick(&self, world: &Arc<World>) {
+        self.update_animation();
         self.viewers
             .update_viewer_count::<Self>(self, world, &self.position);
     }
@@ -186,6 +200,8 @@ impl ViewerCountListener for ShulkerBoxBlockEntity {
     }
 }
 
+const ANIMATION_STEP: f32 = 0.1;
+
 impl ShulkerBoxBlockEntity {
     pub const INVENTORY_SIZE: usize = 27;
     pub const OPEN_ANIMATION_EVENT_TYPE: u8 = 1;
@@ -198,8 +214,44 @@ impl ShulkerBoxBlockEntity {
             items: RwLock::new(from_fn(|_| ItemStack::EMPTY.clone())),
             dirty: AtomicBool::new(false),
             comparator_dirty: AtomicBool::new(false),
+            animation_status: AtomicCell::new(AnimationStatus::Closed),
+            animation_progress: AtomicCell::new(0.0),
             viewers: ViewerCountTracker::new(),
             metadata: super::ContainerMetadata::default(),
+        }
+    }
+
+    pub fn handle_open_event(&self, viewer_count: u8) {
+        if viewer_count == 0 {
+            self.animation_status.store(AnimationStatus::Closing);
+        } else if viewer_count == 1 {
+            self.animation_status.store(AnimationStatus::Opening);
+        }
+    }
+
+    fn update_animation(&self) {
+        let progress = self.animation_progress.load();
+        match self.animation_status.load() {
+            AnimationStatus::Closed => self.animation_progress.store(0.0),
+            AnimationStatus::Opening => {
+                let next = progress + ANIMATION_STEP;
+                if next >= 1.0 {
+                    self.animation_status.store(AnimationStatus::Opened);
+                    self.animation_progress.store(1.0);
+                } else {
+                    self.animation_progress.store(next);
+                }
+            }
+            AnimationStatus::Closing => {
+                let next = progress - ANIMATION_STEP;
+                if next <= 0.0 {
+                    self.animation_status.store(AnimationStatus::Closed);
+                    self.animation_progress.store(0.0);
+                } else {
+                    self.animation_progress.store(next);
+                }
+            }
+            AnimationStatus::Opened => self.animation_progress.store(1.0),
         }
     }
 

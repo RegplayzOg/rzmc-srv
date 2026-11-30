@@ -200,6 +200,12 @@ pub trait BlockEntity: Any + Send + Sync {
     fn clear_comparator_dirty(&self) {}
 
     fn as_any(&self) -> &dyn Any;
+
+    fn as_vibration_listener(
+        &self,
+    ) -> Option<&dyn crate::world::vibration::BlockVibrationListener> {
+        None
+    }
     fn to_property_delegate(self: Arc<Self>) -> Option<Arc<dyn PropertyDelegate>> {
         None
     }
