@@ -157,8 +157,8 @@ where
 }
 
 async fn run_command(server: Arc<Server>, command: String) -> String {
-    let mut event = ServerCommandEvent::new(command.clone());
-    server.plugin_manager.fire(&server, &mut event).await;
+    let event = ServerCommandEvent::new(command.clone());
+    let event = server.plugin_manager.fire(&server, event).await;
     let buffer = CommandOutputBuffer::new();
     if !event.cancelled {
         let source = CommandSender::Rcon(buffer.clone()).into_source(&server);

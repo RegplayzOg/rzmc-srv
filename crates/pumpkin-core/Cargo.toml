@@ -31,7 +31,6 @@ pumpkin-gametest = { path = "../pumpkin-gametest" }
 dashmap.workspace = true
 crossbeam.workspace = true
 uuid.workspace = true
-md5.workspace = true
 tokio = { workspace = true, features = [
     "macros",
     "net",
@@ -72,6 +71,7 @@ reqwest = { workspace = true, features = ["json"] }
 rustls.workspace = true
 
 sha1.workspace = true
+md5.workspace = true
 
 # velocity en
 hmac.workspace = true
