@@ -2960,6 +2960,13 @@ impl LivingEntity {
                 .and_then(EntityBase::get_mob)
                 .is_none_or(|mob| mob.killed_entity(&*dyn_self));
             world.send_entity_status(&self.entity, EntityStatus::Death, ActorEventID::Death);
+            world.emit_game_event_with_context(
+                pumpkin_data::game_event::GameEvent::EntityDie.name(),
+                self.entity.pos.load(),
+                &crate::world::game_event::GameEventContext {
+                    source_entity: Some(&*dyn_self),
+                },
+            );
             let looting_level;
             let tool = if let Some(cause_ent) = cause {
                 if let Some(player) = cause_ent
@@ -3022,8 +3029,20 @@ impl LivingEntity {
                 self.drop_loot(&*dyn_self, &params);
             }
 
+            let mut experience_consumed = false;
+            if perished && dyn_self.get_player().is_none() && dyn_self.should_drop_experience() {
+                let amount = dyn_self.get_experience_reward(killer);
+                experience_consumed =
+                    crate::block::entities::sculk_catalyst::SculkCatalystBlockEntity::try_consume_death(
+                        &world,
+                        self.entity.pos.load(),
+                        amount as i32,
+                    );
+            }
+
             // Award experience
             if perished
+                && !experience_consumed
                 && params.killed_by_player.unwrap_or(false)
                 && world.level_info.load().game_rules.mob_drops
                 && dyn_self.should_drop_experience()
