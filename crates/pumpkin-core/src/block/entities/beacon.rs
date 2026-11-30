@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use pumpkin_data::Block;
 use pumpkin_data::effect::StatusEffect;
 use pumpkin_data::item_stack::ItemStack;
+use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
@@ -174,6 +175,10 @@ impl BeaconBlockEntity {
         }
 
         current_level
+    }
+
+    fn play_sound(&self, world: &Arc<World>, sound: Sound) {
+        world.play_sound(sound, SoundCategory::Blocks, &self.position.to_centered_f64());
     }
 
     pub fn apply_effects(&self, world: &Arc<World>, levels: i32) {
@@ -358,17 +363,32 @@ impl BlockEntity for BeaconBlockEntity {
     fn tick(&self, world: &Arc<World>) {
         // Check properties every 80 ticks matching Java
         if world.get_time_of_day() % 80 == 0 {
-            if !self.is_beam_clear(world) {
-                self.levels.store(0, Ordering::Relaxed);
-                return;
-            }
-            let levels = self.update_base(world);
+            let was_active = self.levels.load(Ordering::Relaxed) > 0;
+            let levels = if self.is_beam_clear(world) {
+                self.update_base(world)
+            } else {
+                0
+            };
             self.levels.store(levels, Ordering::Relaxed);
 
             if levels > 0 {
                 self.apply_effects(world, levels);
+                if was_active {
+                    self.play_sound(world, Sound::BlockBeaconAmbient);
+                } else {
+                    self.play_sound(world, Sound::BlockBeaconActivate);
+                }
+            } else if was_active {
+                self.play_sound(world, Sound::BlockBeaconDeactivate);
             }
         }
+    }
+
+    fn on_block_replaced(self: Arc<Self>, world: &Arc<World>, position: &BlockPos) {
+        if let Some(inventory) = self.clone().get_inventory() {
+            world.scatter_inventory(position, &inventory);
+        }
+        self.play_sound(world, Sound::BlockBeaconDeactivate);
     }
 
     fn chunk_data_nbt(&self) -> Option<NbtCompound> {
