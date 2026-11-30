@@ -1,3 +1,4 @@
+use crate::block::push_entities::push_entities_up;
 use crate::block::{
     BlockBehaviour, CanPlaceAtArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs,
     OnScheduledTickArgs, PathComputationType,
@@ -17,12 +18,14 @@ pub struct DirtPathBlock;
 
 impl BlockBehaviour for DirtPathBlock {
     fn on_scheduled_tick(&self, args: OnScheduledTickArgs<'_>) {
-        // TODO: push up entities
-        args.world.set_block_state(
-            args.position,
+        let dirt = push_entities_up(
+            args.world,
+            args.world.get_block_state_id(args.position),
             Block::DIRT.default_state.id,
-            BlockFlags::NOTIFY_ALL,
+            args.position,
         );
+        args.world
+            .set_block_state(args.position, dirt, BlockFlags::NOTIFY_ALL);
     }
 
     fn on_place(&self, args: OnPlaceArgs<'_>) -> BlockStateId {
