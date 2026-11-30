@@ -1156,9 +1156,9 @@ fn count_function(context: &CommandContext) -> Result<Option<i32>, CommandSyntax
     let server = context.server();
     match server
         .datapack_manager
-        .execute_function(server, &context.source, name)
+        .execute_function_with_result(server, &context.source, name)
     {
-        Ok(executed) => Ok(Some(i32::try_from(executed).unwrap_or(i32::MAX))),
+        Ok(run) => Ok((run.returned && run.result != 0).then_some(run.result)),
         Err(FunctionRunError::ChainLimitExceeded) => Err(
             crate::command::commands::function::ERROR_CHAIN_LIMIT_EXCEEDED
                 .create_without_context(),
@@ -1217,6 +1217,61 @@ fn items_node(expected: bool) -> crate::command::argument_builder::LiteralArgume
                 ),
             ),
         )
+}
+
+fn source_predicate_passes(context: &CommandContext) -> Result<bool, CommandSyntaxError> {
+    use crate::command::argument_types::loot_resource::{
+        LootResourceArgumentType, LootResourceKind,
+    };
+    let predicate =
+        LootResourceArgumentType(LootResourceKind::Predicate).get_json(context, "predicate")?;
+    let world = context.world();
+    let params = crate::world::loot::LootContextParameters {
+        world: Some(world),
+        this_entity: context.source.entity.as_deref(),
+        position: Some(context.source.position),
+        world_time: world.level_info.load().day_time as u64,
+        ..Default::default()
+    };
+    Ok(crate::world::loot::evaluate_predicate_value(&predicate, &params))
+}
+
+fn execute_if_predicate_modifier(context: &CommandContext) -> RedirectModifierResult {
+    if source_predicate_passes(context)? {
+        Ok(vec![context.source.clone()])
+    } else {
+        Ok(vec![])
+    }
+}
+
+fn execute_unless_predicate_modifier(context: &CommandContext) -> RedirectModifierResult {
+    if source_predicate_passes(context)? {
+        Ok(vec![])
+    } else {
+        Ok(vec![context.source.clone()])
+    }
+}
+
+fn predicate_node(expected: bool) -> crate::command::argument_builder::LiteralArgumentBuilder {
+    use crate::command::argument_types::loot_resource::{
+        LootResourceArgumentType, LootResourceKind,
+    };
+    let modifier: fn(&CommandContext) -> RedirectModifierResult = if expected {
+        execute_if_predicate_modifier
+    } else {
+        execute_unless_predicate_modifier
+    };
+    literal("predicate").then(
+        argument(
+            "predicate",
+            LootResourceArgumentType(LootResourceKind::Predicate),
+        )
+        .fork(
+            Redirection::Root,
+            RedirectModifier::Custom(Arc::new(modifier)),
+        )
+        .executes(ConditionalExecutor(modifier)),
+    )
 }
 
 fn function_node(expected: bool) -> crate::command::argument_builder::LiteralArgumentBuilder {
@@ -1376,6 +1431,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
             literal("if")
                 .then(items_node(true))
                 .then(function_node(true))
+                .then(predicate_node(true))
                 .then(
                     literal("entity").then(
                         argument("entities", EntityArgumentType::Entities)
@@ -1589,6 +1645,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
             literal("unless")
                 .then(items_node(false))
                 .then(function_node(false))
+                .then(predicate_node(false))
                 .then(
                     literal("entity").then(
                         argument("entities", EntityArgumentType::Entities)

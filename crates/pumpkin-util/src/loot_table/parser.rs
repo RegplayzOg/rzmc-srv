@@ -21,7 +21,11 @@ pub fn parse_condition_with_predicates(
     value: &Value,
     predicates: &impl Fn(&str) -> Option<Value>,
 ) -> Option<Condition> {
-    Parser { predicates }.condition(value, 0)
+    Parser {
+        predicates,
+        raw_functions: false,
+    }
+    .condition(value, 0)
 }
 
 /// Parses a condition without predicate resolution.
@@ -35,11 +39,27 @@ pub fn parse_loot_table_with_predicates(
     json: &str,
     predicates: &impl Fn(&str) -> Option<Value>,
 ) -> Option<Table> {
-    Parser { predicates }.table(&serde_json::from_str::<Value>(json).ok()?)
+    Parser {
+        predicates,
+        raw_functions: false,
+    }
+    .table(&serde_json::from_str::<Value>(json).ok()?)
+}
+
+pub fn parse_loot_table_with_raw_functions(
+    json: &str,
+    predicates: &impl Fn(&str) -> Option<Value>,
+) -> Option<Table> {
+    Parser {
+        predicates,
+        raw_functions: true,
+    }
+    .table(&serde_json::from_str::<Value>(json).ok()?)
 }
 
 struct Parser<'a, R> {
     predicates: &'a R,
+    raw_functions: bool,
 }
 
 fn kind(value: &Value) -> &str {
@@ -555,8 +575,10 @@ impl<R: Fn(&str) -> Option<Value>> Parser<'_, R> {
                     "set_stew_effect" => {
                         LootFunctionKind::SetStewEffect(stew_effects(function)?.into())
                     }
+                    _ if self.raw_functions => LootFunctionKind::Json(function.clone()),
                     _ => return None,
                 };
+                let raw = matches!(kind, LootFunctionKind::Json(_));
                 let enchantment = function
                     .get("enchantment")
                     .and_then(Value::as_str)
@@ -568,10 +590,15 @@ impl<R: Fn(&str) -> Option<Value>> Parser<'_, R> {
                         }
                         _ => None,
                     });
+                let condition = if raw {
+                    Condition::None
+                } else {
+                    self.conditions(function)
+                };
                 Some(Function {
                     kind,
                     enchantment,
-                    condition: self.conditions(function),
+                    condition,
                 })
             })
             .collect()

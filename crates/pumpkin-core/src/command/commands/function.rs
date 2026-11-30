@@ -51,12 +51,12 @@ impl CommandExecutor for FunctionExecutor {
         let name_str = FunctionArgumentType::get(context, "name")?;
         let server = context.server();
 
-        let executed_count =
+        let run =
             match server
                 .datapack_manager
-                .execute_function(server, &context.source, name_str)
+                .execute_function_with_result(server, &context.source, name_str)
             {
-                Ok(executed_count) => executed_count,
+                Ok(run) => run,
                 Err(FunctionRunError::ChainLimitExceeded) => {
                     return Err(ERROR_CHAIN_LIMIT_EXCEEDED.create_without_context());
                 }
@@ -96,7 +96,11 @@ impl CommandExecutor for FunctionExecutor {
             context.source.send_feedback(message, true);
         }
 
-        Ok(executed_count as i32)
+        Ok(if run.returned {
+            run.result
+        } else {
+            0
+        })
     }
 }
 

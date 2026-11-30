@@ -117,6 +117,7 @@ pub enum LootFunctionKind {
     ApplyBonus(LootBonusFormula),
     FurnaceSmelt,
     SetStewEffect(Cow<'static, [LootStewEffect]>),
+    Json(serde_json::Value),
 }
 
 #[derive(Clone, Debug)]

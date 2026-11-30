@@ -256,6 +256,9 @@ impl Generator {
                         });
                         quote! { LootFunctionKind::SetStewEffect(std::borrow::Cow::Borrowed(&[#(#effects),*])) }
                     }
+                    LootFunctionKind::Json(_) => {
+                        unreachable!("the generator parses without raw functions")
+                    }
                 };
                 let condition = self.condition(&function.condition);
                 let enchantment = function.enchantment.as_ref().map_or_else(|| quote! {None}, |name| quote! {Some(#name)});
