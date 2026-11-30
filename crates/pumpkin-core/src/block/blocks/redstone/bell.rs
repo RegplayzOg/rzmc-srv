@@ -20,6 +20,8 @@ use pumpkin_macros::pumpkin_block;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_world::world::{BlockAccessor, BlockFlags};
 
+const BELL_RING_EVENT: u8 = 1;
+
 pub(crate) fn ring_bell(
     position: BlockPos,
     world: &Arc<World>,
@@ -49,6 +51,13 @@ pub(crate) fn ring_bell(
         && let Some(be) = block_entity.as_any().downcast_ref::<BellBlockEntity>()
     {
         be.activate(direction);
+        let data = match direction {
+            HorizontalFacing::North => 2,
+            HorizontalFacing::South => 3,
+            HorizontalFacing::West => 4,
+            HorizontalFacing::East => 5,
+        };
+        world.add_synced_block_event(position, BELL_RING_EVENT, data);
     }
 
     world.play_sound_fine(
