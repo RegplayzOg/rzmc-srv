@@ -6,18 +6,116 @@ use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
 use pumpkin_data::sound::Sound;
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_world::world::BlockFlags;
+use rand::RngExt;
 
+use crate::block::blocks::infested::InfestedBlock;
 use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::target_match::TargetMatch;
 use crate::entity::{
     Entity, EntityBase,
     ai::goal::{
-        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
-        melee_attack::MeleeAttackGoal, revenge::RevengeGoal, swim::SwimGoal,
+        Goal, look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
+        melee_attack::MeleeAttackGoal, revenge::RevengeGoal, swim::SwimGoal, to_goal_ticks,
         wander_around::WanderAroundGoal,
     },
     mob::{Mob, MobEntity},
 };
+
+const FACE_OFFSETS: [(i32, i32, i32); 6] = [
+    (0, -1, 0),
+    (0, 1, 0),
+    (0, 0, -1),
+    (0, 0, 1),
+    (-1, 0, 0),
+    (1, 0, 0),
+];
+
+fn spread_offsets(limit: i32) -> impl Iterator<Item = i32> {
+    std::iter::once(0).chain((1..=limit).flat_map(|n| [n, -n]))
+}
+
+struct MergeWithStoneGoal {
+    wander: WanderAroundGoal,
+    merge_at: Option<BlockPos>,
+}
+
+impl MergeWithStoneGoal {
+    const fn new() -> Self {
+        Self {
+            wander: WanderAroundGoal::with_interval(1.0, 10),
+            merge_at: None,
+        }
+    }
+}
+
+impl Goal for MergeWithStoneGoal {
+    fn tick_reach(
+        &self,
+        mob: &dyn Mob,
+        running: bool,
+    ) -> Option<crate::entity::ai::goal::GoalReach> {
+        let mut reach = self.wander.tick_reach(mob, running)?;
+        reach.changes_blocks = true;
+        Some(reach)
+    }
+
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        if mob.get_mob_entity().get_target().is_some() {
+            return false;
+        }
+        if !mob.is_navigator_idle() {
+            return false;
+        }
+        let entity = mob.get_entity();
+        let world = entity.world.load();
+        if world.level_info.load().game_rules.mob_griefing
+            && mob.get_random().random_range(0..to_goal_ticks(10)) == 0
+        {
+            let (dx, dy, dz) = FACE_OFFSETS[mob.get_random().random_range(0..FACE_OFFSETS.len())];
+            let pos = entity.pos.load();
+            let target = BlockPos::new(
+                pos.x.floor() as i32 + dx,
+                (pos.y + 0.5).floor() as i32 + dy,
+                pos.z.floor() as i32 + dz,
+            );
+            let block = world.get_block(&target);
+            if InfestedBlock::infested_of(block).is_some() {
+                self.merge_at = Some(target);
+                return true;
+            }
+        }
+        self.merge_at = None;
+        self.wander.can_start(mob)
+    }
+
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        self.merge_at.is_none() && self.wander.should_continue(mob)
+    }
+
+    fn start(&mut self, mob: &dyn Mob) {
+        let Some(target) = self.merge_at.take() else {
+            self.wander.start(mob);
+            return;
+        };
+        let entity = mob.get_entity();
+        let world = entity.world.load();
+        let (block, state) = world.get_block_and_state(&target);
+        if let Some(infested) = InfestedBlock::infested_state_for(block, state.id) {
+            world.set_block_state(&target, infested, BlockFlags::NOTIFY_ALL);
+            entity.remove();
+        }
+    }
+
+    fn stop(&mut self, mob: &dyn Mob) {
+        self.merge_at = None;
+        self.wander.stop(mob);
+    }
+
+    fn controls(&self) -> crate::entity::ai::goal::Controls {
+        self.wander.controls()
+    }
+}
 
 const SILVERFISH_HUNTS: &[Hunt] = &[Hunt::new(2, TargetMatch::Type(&EntityType::PLAYER), true)];
 
@@ -45,7 +143,7 @@ impl SilverfishEntity {
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(4, Box::new(MeleeAttackGoal::new(1.0, false)));
-            goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(1.0)));
+            goal_selector.add_goal(5, Box::new(MergeWithStoneGoal::new()));
             goal_selector.add_goal(
                 8,
                 LookAtEntityGoal::with_default(mob_weak, &EntityType::PLAYER, 8.0),
@@ -57,6 +155,45 @@ impl SilverfishEntity {
         };
 
         mob_arc
+    }
+}
+
+impl SilverfishEntity {
+    fn wake_up_friends(&self) {
+        let entity = &self.entity.living_entity.entity;
+        let world = entity.world.load();
+        let pos = entity.pos.load();
+        let origin = BlockPos::new(
+            pos.x.floor() as i32,
+            pos.y.floor() as i32,
+            pos.z.floor() as i32,
+        );
+        let griefing = world.level_info.load().game_rules.mob_griefing;
+        for dy in spread_offsets(5) {
+            for dx in spread_offsets(10) {
+                for dz in spread_offsets(10) {
+                    let target = BlockPos::new(origin.0.x + dx, origin.0.y + dy, origin.0.z + dz);
+                    let (block, state) = world.get_block_and_state(&target);
+                    if !InfestedBlock::is_infested(block) {
+                        continue;
+                    }
+                    if griefing {
+                        if world
+                            .break_block(&target, None, BlockFlags::NOTIFY_ALL)
+                            .is_some()
+                            && world.level_info.load().game_rules.block_drops
+                        {
+                            InfestedBlock::spawn_silverfish(&world, &target);
+                        }
+                    } else if let Some(host) = InfestedBlock::host_state_for(block, state.id) {
+                        world.set_block_state(&target, host, BlockFlags::NOTIFY_ALL);
+                    }
+                    if rand::rng().random::<bool>() {
+                        return;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -85,6 +222,9 @@ impl Mob for SilverfishEntity {
         if ticks > 0 {
             self.wake_up_friends_ticks
                 .store(ticks - 1, Ordering::Relaxed);
+            if ticks == 1 {
+                self.wake_up_friends();
+            }
         }
     }
 
