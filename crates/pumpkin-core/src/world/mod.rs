@@ -249,8 +249,6 @@ pub struct World {
     /// A map of active entities within the world, keyed by their unique UUID.
     /// This does not include players.
     pub entities: ArcSwap<Vec<Arc<dyn EntityBase>>>,
-    /// Hit boxes owned by entities in `entities` (vanilla part entities). They are never
-    /// ticked, tracked or saved, and are removed together with their owner.
     entity_parts: ArcSwap<Vec<Arc<dyn EntityBase>>>,
     pub(crate) entity_index: Arc<EntityIndex>,
     island_schedule: std::sync::Mutex<entity_islands::Schedule>,

@@ -171,6 +171,7 @@ const PART_DIMENSIONS: [(f32, f32); 8] = [
     (4.0, 2.0),
 ];
 const PART_HEAD: usize = 0;
+const PART_BODY: usize = 2;
 const SITTING_DAMAGE_FRACTION: f32 = 0.25;
 
 pub struct EnderDragonPart {
@@ -987,17 +988,24 @@ impl Mob for EnderDragonEntity {
 
     fn mob_hurt_server(
         &self,
-        _amount: f32,
+        amount: f32,
         damage_type: DamageType,
-        _position: Option<Vector3<f64>>,
-        _source: Option<&dyn EntityBase>,
-        _cause: Option<&dyn EntityBase>,
+        position: Option<Vector3<f64>>,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
     ) -> Option<bool> {
         if damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_INVULNERABILITY) {
-            None
-        } else {
-            Some(false)
+            return None;
         }
+        Some(self.hurt_part(
+            self,
+            &self.parts[PART_BODY],
+            amount,
+            damage_type,
+            position,
+            source,
+            cause,
+        ))
     }
 
     fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {
