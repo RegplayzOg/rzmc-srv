@@ -633,6 +633,23 @@ impl Generator<'_, '_> {
                         add_stew_effect(&mut template, effect, duration);
                         stack.patch = template.patch;
                     }
+                    LootFunctionKind::Json(function) => {
+                        let mut template =
+                            ItemStack::new(stack.count.clamp(0, 255) as u8, stack.item);
+                        template.patch = std::mem::take(&mut stack.patch);
+                        let result = super::modifier::apply_item_modifier(
+                            &function,
+                            template,
+                            self.params,
+                            &mut self.rng,
+                        );
+                        if result.is_empty() {
+                            return;
+                        }
+                        stack.item = result.item;
+                        stack.count = i32::from(result.item_count);
+                        stack.patch = result.patch;
+                    }
                 }
             }
         }

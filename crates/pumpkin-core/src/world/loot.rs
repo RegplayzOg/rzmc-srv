@@ -16,9 +16,11 @@ use pumpkin_util::random::{RandomImpl, xoroshiro128::Xoroshiro};
 
 mod eval;
 mod generation;
+mod modifier;
 mod predicates;
 
 pub use eval::{eval_float, eval_int, int_range_test, level_based_value, test_predicate};
+pub use modifier::apply_item_modifier;
 
 pub type LootContext<'a> = LootContextParameters<'a>;
 

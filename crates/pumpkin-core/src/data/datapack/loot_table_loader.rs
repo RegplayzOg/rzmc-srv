@@ -1,10 +1,10 @@
 use pumpkin_util::loot_table::DynamicLootTable;
-use pumpkin_util::loot_table::parser::parse_loot_table_with_predicates;
+use pumpkin_util::loot_table::parser::parse_loot_table_with_raw_functions;
 use std::{collections::HashMap, fs, path::Path, sync::Arc};
 
 #[must_use]
 pub fn parse_loot_table(json: &str) -> Option<DynamicLootTable> {
-    parse_loot_table_with_predicates(json, &|name| {
+    parse_loot_table_with_raw_functions(json, &|name| {
         pumpkin_data::loot_table::get_loot_predicate(name).cloned()
     })
 }
@@ -49,7 +49,7 @@ fn load_loot_tables_recursive<S: std::hash::BuildHasher>(
             let loot_table_id = format!("{namespace}:{stem_path}");
 
             if let Ok(content) = fs::read_to_string(&path)
-                && let Some(table) = parse_loot_table_with_predicates(&content, &|name| {
+                && let Some(table) = parse_loot_table_with_raw_functions(&content, &|name| {
                     let id = pumpkin_util::identifier::Identifier::parse(name).ok()?;
                     let (namespace, path) = (id.namespace(), id.path());
                     if !Path::new(namespace)
