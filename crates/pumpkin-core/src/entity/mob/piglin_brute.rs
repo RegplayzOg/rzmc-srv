@@ -12,11 +12,13 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 
 use crate::entity::ai::target_match::TargetMatch;
+use crate::entity::mob::spawn::{EntitySpawnReason, SpawnGroupData};
 use crate::entity::{
     Entity, EntityBase,
     ai::goal::{
         active_target::ActiveTargetGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, open_door::OpenDoorGoal,
+        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal,
+        move_towards_restriction::MoveTowardsRestrictionGoal, open_door::OpenDoorGoal,
         revenge::RevengeGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
     },
     mob::{Mob, MobEntity},
@@ -32,6 +34,7 @@ pub struct PiglinBruteEntity {
 impl PiglinBruteEntity {
     pub const CONVERSION_TIME: i32 = 300;
     pub const XP_REWARD: u32 = 20;
+    pub const HOME_RADIUS: i32 = 16;
 
     pub fn new(entity: Entity) -> Arc<Self> {
         let mob_entity = MobEntity::new(entity);
@@ -52,7 +55,8 @@ impl PiglinBruteEntity {
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
             goal_selector.add_goal(1, Box::new(OpenDoorGoal::new(true)));
             goal_selector.add_goal(2, Box::new(MeleeAttackGoal::new(1.0, true)));
-            goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(1.0)));
+            goal_selector.add_goal(4, Box::new(MoveTowardsRestrictionGoal::new(0.6)));
+            goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(0.6)));
             goal_selector.add_goal(
                 6,
                 LookAtEntityGoal::with_default(mob_weak.clone(), &EntityType::PLAYER, 8.0),
@@ -169,6 +173,17 @@ impl Mob for PiglinBruteEntity {
 
     fn get_mob_entity(&self) -> &MobEntity {
         &self.mob_entity
+    }
+
+    fn finalize_spawn(
+        &self,
+        world: &Arc<World>,
+        _reason: EntitySpawnReason,
+        group_data: Option<SpawnGroupData>,
+    ) -> Option<SpawnGroupData> {
+        let home = self.mob_entity.living_entity.entity.block_pos.load();
+        self.mob_entity.set_home_to(home, Self::HOME_RADIUS);
+        self.default_finalize_spawn(world, group_data)
     }
 
     fn mob_init_data_tracker(&self) {
