@@ -11,6 +11,8 @@ use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
 
+use crate::entity::projectile::arrow::ArrowEntity;
+use pumpkin_data::effect::StatusEffect;
 use crate::entity::{
     Entity, EntityBase,
     custom_sound::CustomSound,
@@ -30,7 +32,7 @@ pub struct BoggedSkeletonEntity {
 
 impl BoggedSkeletonEntity {
     pub fn new(entity: Entity) -> Arc<Self> {
-        let entity = SkeletonEntityBase::new(entity);
+        let entity = SkeletonEntityBase::with_options(entity, &[], 70, 50);
         Arc::new(Self {
             entity,
             sheared: AtomicBool::new(false),
@@ -97,6 +99,11 @@ impl Mob for BoggedSkeletonEntity {
 
     fn as_custom_sound(&self) -> Option<&dyn CustomSound> {
         Some(self)
+    }
+
+    fn get_arrow(&self, arrow: ArrowEntity) -> ArrowEntity {
+        arrow.add_effect(&StatusEffect::POISON, 100);
+        arrow
     }
 
     fn get_mob_entity(&self) -> &MobEntity {

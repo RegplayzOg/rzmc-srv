@@ -4,6 +4,8 @@ use pumpkin_data::sound::Sound;
 use pumpkin_util::math::position::BlockPos;
 use std::sync::Arc;
 
+use crate::entity::projectile::arrow::ArrowEntity;
+use pumpkin_data::effect::StatusEffect;
 use crate::entity::{
     Entity, EntityBase,
     mob::{Mob, MobEntity, skeleton::SkeletonEntityBase},
@@ -15,13 +17,12 @@ pub struct ParchedSkeletonEntity {
 
 impl ParchedSkeletonEntity {
     pub fn new(entity: Entity) -> Arc<Self> {
-        let entity = SkeletonEntityBase::new(entity);
+        let entity = SkeletonEntityBase::with_options(entity, &[], 70, 50);
         let parched = Self { entity };
         Arc::new(parched)
     }
 }
 
-// TODO: arrows inflict Weakness for 600 ticks, immune to Weakness.
 impl Mob for ParchedSkeletonEntity {
     fn wants_to_pick_up(&self, stack: &ItemStack) -> bool {
         super::wants_to_pick_up(self, stack)
@@ -29,6 +30,11 @@ impl Mob for ParchedSkeletonEntity {
 
     fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
         self.play_entity_sound(Sound::EntityParchedStep, 0.15, 1.0);
+    }
+
+    fn get_arrow(&self, arrow: ArrowEntity) -> ArrowEntity {
+        arrow.add_effect(&StatusEffect::WEAKNESS, 600);
+        arrow
     }
 
     fn get_mob_entity(&self) -> &MobEntity {

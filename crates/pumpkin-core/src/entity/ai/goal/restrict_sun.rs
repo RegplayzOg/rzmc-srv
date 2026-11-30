@@ -25,6 +25,20 @@ impl Goal for RestrictSunGoal {
         Self::is_exposed(mob)
     }
 
+    fn start(&mut self, mob: &dyn Mob) {
+        mob.get_mob_entity()
+            .steered()
+            .navigator()
+            .set_avoid_sun(true);
+    }
+
+    fn stop(&mut self, mob: &dyn Mob) {
+        mob.get_mob_entity()
+            .steered()
+            .navigator()
+            .set_avoid_sun(false);
+    }
+
     fn controls(&self) -> Controls {
         Controls::empty()
     }

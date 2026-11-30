@@ -45,7 +45,11 @@ impl FleeSunGoal {
             let block_above = world.get_block_state(&check_pos.up());
             let block_below = world.get_block_state(&check_pos.down());
 
-            if !block_at.is_solid() && !block_above.is_solid() && block_below.is_solid() {
+            if !world.can_see_sky(&check_pos)
+                && !block_at.is_solid()
+                && !block_above.is_solid()
+                && block_below.is_solid()
+            {
                 return Some(Vector3::new(
                     f64::from(check_pos.0.x) + 0.5,
                     f64::from(check_pos.0.y),
@@ -65,6 +69,11 @@ impl Goal for FleeSunGoal {
         }
 
         if !mob.get_mob_entity().living_entity.entity.is_on_fire() {
+            return false;
+        }
+
+        let world = mob.get_entity().world.load();
+        if !world.is_bright_outside() || !world.can_see_sky(&mob.get_entity().block_pos.load()) {
             return false;
         }
 
