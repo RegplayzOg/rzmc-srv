@@ -231,7 +231,8 @@ impl BedBlock {
                 bed_head_pos.to_centered_f64(),
                 world.get_block_interaction(ExplosionInteraction::Block),
             )
-            .with_damage_type(DamageType::BAD_RESPAWN_POINT);
+            .with_damage_type(DamageType::BAD_RESPAWN_POINT)
+            .with_fire();
             world.run_explosion(&explosion);
 
             return BlockActionResult::SuccessServer;
@@ -268,18 +269,21 @@ impl BedBlock {
 
         // Make sure the bed is not occupied
         if bed_props.occupied {
-            // Mirror `AbstractBedBlock#kickVillagerOutOfBed()` by waking a sleeping
-            // villager from an occupied bed.
-            //
-            // PARITY BUG: wakes the first villager within the registry order inside
-            // the bounding box; even if that village is asleep in an adjacent bed.
-            let bed_box = BoundingBox::from_block(&bed_head_pos);
-            let entities =
-                world.get_entities_of_type_at_box(&bed_box, |e| e == &EntityType::VILLAGER);
-            let villager = entities
-                .iter()
-                .filter_map(|e| e.cast_any().downcast_ref::<VillagerEntity>())
-                .find(|v| v.is_sleeping());
+            let villager = [bed_head_pos, bed_foot_pos].into_iter().find_map(|half| {
+                world
+                    .get_entities_of_type_at_box(&BoundingBox::from_block(&half), |e| {
+                        e == &EntityType::VILLAGER
+                    })
+                    .into_iter()
+                    .find(|e| {
+                        e.cast_any()
+                            .downcast_ref::<VillagerEntity>()
+                            .is_some_and(VillagerEntity::is_sleeping)
+                    })
+            });
+            let villager = villager
+                .as_ref()
+                .and_then(|e| e.cast_any().downcast_ref::<VillagerEntity>());
             if let Some(villager) = villager {
                 villager.wake_up();
             } else {
