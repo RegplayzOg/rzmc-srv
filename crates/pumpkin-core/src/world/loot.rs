@@ -14,8 +14,13 @@ pub use pumpkin_util::loot_table::{
 };
 use pumpkin_util::random::{RandomImpl, xoroshiro128::Xoroshiro};
 
+mod eval;
 mod generation;
 mod predicates;
+
+pub use eval::{eval_float, eval_int, int_range_test, level_based_value, test_predicate};
+
+pub type LootContext<'a> = LootContextParameters<'a>;
 
 #[derive(Default, Clone)]
 pub struct LootContextParameters<'a> {
@@ -38,7 +43,16 @@ pub struct LootContextParameters<'a> {
     pub is_on_fire: Option<bool>,
     pub direct_attacker_weapon: Option<ItemStack>,
     pub enchantment_level: Option<i32>,
+    pub enchantment_active: Option<bool>,
+    pub block_entity_nbt: Option<pumpkin_nbt::compound::NbtCompound>,
+    pub attacking_player: Option<&'a dyn EntityBase>,
+    pub target_entity: Option<&'a dyn EntityBase>,
+    pub interacting_entity: Option<&'a dyn EntityBase>,
+    pub predicate_lookup: Option<&'a LootLookup<'a>>,
+    pub modifier_lookup: Option<&'a LootLookup<'a>>,
 }
+
+pub type LootLookup<'a> = dyn Fn(&str) -> Option<serde_json::Value> + 'a;
 
 fn enchantment_level_chance(
     base: f32,
@@ -453,47 +467,10 @@ impl LootTableHandle {
     }
 }
 
-thread_local! {
-    static ACTIVE_PREDICATES: std::cell::RefCell<std::collections::HashSet<String>> =
-        std::cell::RefCell::new(std::collections::HashSet::new());
-}
-
-struct PredicateGuard(String);
-
-impl Drop for PredicateGuard {
-    fn drop(&mut self) {
-        ACTIVE_PREDICATES.with(|set| {
-            set.borrow_mut().remove(&self.0);
-        });
-    }
-}
-
 #[must_use]
 pub fn evaluate_predicate(predicate_name: &str, params: &LootContextParameters<'_>) -> bool {
-    let full_key = if predicate_name.contains(':') {
-        predicate_name.to_string()
-    } else {
-        format!("minecraft:{predicate_name}")
-    };
-    let inserted = ACTIVE_PREDICATES.with(|set| set.borrow_mut().insert(full_key.clone()));
-    if !inserted {
-        tracing::warn!("Recursive loot predicate evaluation detected for '{full_key}'");
-        return false;
-    }
-    let _guard = PredicateGuard(full_key.clone());
-
-    if let Some(world) = params.world
-        && let Some(server) = world.server.upgrade()
-        && let Some(val) = server
-            .datapack_manager
-            .get_predicate(&full_key)
-            .or_else(|| server.datapack_manager.get_predicate(predicate_name))
-    {
-        return evaluate_predicate_value(&val, params);
-    }
-    pumpkin_data::loot_table::get_loot_predicate(&full_key)
-        .or_else(|| pumpkin_data::loot_table::get_loot_predicate(predicate_name))
-        .is_some_and(|val| evaluate_predicate_value(val, params))
+    let mut rng = Xoroshiro::from_seed(rand::random());
+    eval::evaluate_reference(predicate_name, params, &mut rng)
 }
 
 #[must_use]
@@ -501,29 +478,8 @@ pub fn evaluate_predicate_value(
     value: &serde_json::Value,
     params: &LootContextParameters<'_>,
 ) -> bool {
-    pumpkin_util::loot_table::parser::parse_condition_with_predicates(value, &|name| {
-        pumpkin_data::loot_table::get_loot_predicate(name).cloned()
-    })
-    .map_or_else(
-        || {
-            if value.is_object() && params.this_entity.is_some() {
-                predicates::matches_entity(LootEntityTarget::This, value, params)
-            } else {
-                false
-            }
-        },
-        |cond| {
-            let has_silk_touch = params.tool.as_ref().is_some_and(|tool| {
-                tool.get_enchantment_level(&pumpkin_data::Enchantment::SILK_TOUCH) > 0
-            });
-            let has_shears = params
-                .tool
-                .as_ref()
-                .is_some_and(|tool| tool.item.id == pumpkin_data::item::Item::SHEARS.id);
-            let mut rng = Xoroshiro::from_seed(rand::random());
-            check_dynamic_condition(&cond, has_silk_touch, has_shears, params, &mut rng)
-        },
-    )
+    let mut rng = Xoroshiro::from_seed(rand::random());
+    eval::test_predicate(value, params, &mut rng)
 }
 
 #[must_use]

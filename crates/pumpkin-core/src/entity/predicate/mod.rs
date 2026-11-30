@@ -24,8 +24,7 @@ impl EntityPredicate<'_> {
                 entity.is_alive() && !entity.has_passengers() && !entity.has_vehicle()
             }
             EntityPredicate::ValidInventories => {
-                // TODO: implement
-                false
+                entity.is_alive() && has_inventory(entity)
             }
             EntityPredicate::ExceptCreativeOrSpectator => !entity
                 .get_player()
@@ -56,4 +55,12 @@ impl EntityPredicate<'_> {
             }
         }
     }
+}
+
+fn has_inventory(entity: &Entity) -> bool {
+    let name = entity.entity_type.resource_name;
+    name.ends_with("chest_boat")
+        || name.ends_with("chest_raft")
+        || name == "chest_minecart"
+        || name == "hopper_minecart"
 }

@@ -32,7 +32,7 @@ pub(super) fn matches_entity(
 }
 
 #[allow(clippy::too_many_lines)]
-fn entity_matches(
+pub(super) fn entity_matches(
     entity: &dyn EntityBase,
     predicate: &Value,
     params: &LootContextParameters<'_>,
@@ -454,7 +454,7 @@ fn holder_set_matches(expected: &Value, matches: impl Fn(&str) -> bool) -> bool 
     )
 }
 
-fn integer_matches(actual: i32, expected: &Value) -> bool {
+pub(super) fn integer_matches(actual: i32, expected: &Value) -> bool {
     expected.as_i64().map_or_else(
         || {
             expected.as_object().is_some_and(|bounds| {
