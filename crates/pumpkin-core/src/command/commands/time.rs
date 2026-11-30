@@ -69,13 +69,13 @@ fn day_timeline_feedback(
     value: i64,
 ) -> TextComponent {
     let value = TextComponent::text(value.to_string());
-    let is_bedrock = context.source.output.as_player().is_some_and(|player| {
-        matches!(
+    let is_java_player = context.source.output.as_player().is_some_and(|player| {
+        !matches!(
             player.client.as_ref(),
             crate::net::ClientPlatform::Bedrock(_)
         )
     });
-    if is_bedrock {
+    if !is_java_player {
         TextComponent::translate_cross(java_key, bedrock_key, [value])
     } else {
         TextComponent::translate_cross(
