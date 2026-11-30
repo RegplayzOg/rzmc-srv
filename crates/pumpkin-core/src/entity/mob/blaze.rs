@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+use std::sync::{Arc, Mutex, Weak};
 
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
@@ -25,6 +25,8 @@ const BLAZE_HUNTS: &[Hunt] = &[Hunt::new(2, TargetMatch::Type(&EntityType::PLAYE
 pub struct BlazeEntity {
     pub entity: Arc<MobEntity>,
     pub is_charged: AtomicBool,
+    next_height_offset_change: AtomicI32,
+    allowed_height_offset: Mutex<f64>,
 }
 
 impl BlazeEntity {
@@ -33,6 +35,8 @@ impl BlazeEntity {
         let blaze = Self {
             entity,
             is_charged: AtomicBool::new(false),
+            next_height_offset_change: AtomicI32::new(0),
+            allowed_height_offset: Mutex::new(0.5),
         };
         let mob_arc = Arc::new(blaze);
         let mob_weak: Weak<dyn Mob> = {
@@ -115,6 +119,34 @@ impl Mob for BlazeEntity {
                 .velocity
                 .store(Vector3::new(vel.x, vel.y * 0.6, vel.z));
         }
+
+        let remaining = self
+            .next_height_offset_change
+            .fetch_sub(1, Ordering::Relaxed)
+            - 1;
+        let mut allowed = self
+            .allowed_height_offset
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if remaining <= 0 {
+            self.next_height_offset_change.store(100, Ordering::Relaxed);
+            let gaussian = (-2.0 * (1.0 - rand::random::<f64>()).ln()).sqrt()
+                * (std::f64::consts::TAU * rand::random::<f64>()).cos();
+            *allowed = 0.5 + gaussian * 3.0;
+        }
+        if let Some(target) = self.entity.get_target()
+            && target.get_entity().get_eye_pos().y > base_entity.get_eye_pos().y + *allowed
+            && self.can_attack(target.as_ref())
+        {
+            let vel = base_entity.velocity.load();
+            base_entity.velocity.store(Vector3::new(
+                vel.x,
+                vel.y + (0.3 - vel.y) * 0.3,
+                vel.z,
+            ));
+            base_entity.velocity_dirty.store(true, Ordering::SeqCst);
+        }
+        drop(allowed);
 
         if base_entity.touching_water.load(Ordering::Relaxed) {
             caller.damage(caller, 1.0, DamageType::DROWN);
