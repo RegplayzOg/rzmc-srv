@@ -1147,3 +1147,19 @@ fn login_disconnect_json_gets_fallback() {
     let body = w.into_vec();
     assert_eq!(run_pipeline(774, crate::Phase::Login, "login_disconnect", body.clone()), body);
 }
+
+#[test]
+fn trial_spawner_configs_are_stripped_for_1_21_11() {
+    let mut c = washi_nbt::Compound::new();
+    c.insert("normal_config", Tag::String("minecraft:trial_chamber/breeze/normal".to_owned()));
+    c.insert("ominous_config", Tag::Compound(washi_nbt::Compound::new()));
+    c.insert("required_player_range", Tag::Int(14));
+    let down = crate::chunk::downgrade_block_entity(Hop { from: 777, to: 774 }, Tag::Compound(c.clone()));
+    let Tag::Compound(d) = down else { panic!() };
+    assert!(d.get("normal_config").is_none());
+    assert!(d.get("ominous_config").is_none());
+    assert!(d.get("required_player_range").is_some());
+    let kept = crate::chunk::downgrade_block_entity(Hop { from: 777, to: 776 }, Tag::Compound(c));
+    let Tag::Compound(k) = kept else { panic!() };
+    assert!(k.get("normal_config").is_some());
+}

@@ -28,6 +28,7 @@ pub struct RevengeGoal {
     alarm_when: Option<MobFilter>,
     continue_while: Option<MobFilter>,
     alert_in_sight: bool,
+    ignore_universal_anger: bool,
 }
 
 impl RevengeGoal {
@@ -48,7 +49,14 @@ impl RevengeGoal {
             alarm_when: None,
             continue_while: None,
             alert_in_sight: false,
+            ignore_universal_anger: false,
         }
+    }
+
+    #[must_use]
+    pub const fn ignoring_universal_anger(mut self) -> Self {
+        self.ignore_universal_anger = true;
+        self
     }
 
     #[must_use]
@@ -151,7 +159,8 @@ impl Goal for RevengeGoal {
         let world = living.entity.world.load();
 
         // Universal anger is handled by its own goal instead.
-        if attacker.get_entity().entity_type == &EntityType::PLAYER
+        if !self.ignore_universal_anger
+            && attacker.get_entity().entity_type == &EntityType::PLAYER
             && world.level_info.load().game_rules.universal_anger
         {
             return false;

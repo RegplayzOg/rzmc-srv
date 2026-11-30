@@ -248,6 +248,14 @@ fn pass_rest_inner(r: &mut Reader, w: &mut Writer) {
 }
 
 pub fn downgrade_block_entity(hop: Hop, mut tag: Tag) -> Tag {
+    if hop.from > 774
+        && hop.to <= 774
+        && let Tag::Compound(c) = &mut tag
+        && (c.get("normal_config").is_some() || c.get("ominous_config").is_some())
+    {
+        c.remove("normal_config");
+        c.remove("ominous_config");
+    }
     if hop.from == 777
         && hop.to == 776
         && let Tag::Compound(c) = &mut tag
