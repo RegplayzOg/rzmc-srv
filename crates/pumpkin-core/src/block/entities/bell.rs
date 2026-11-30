@@ -1,12 +1,22 @@
 use crate::block::entities::BlockEntity;
+use crate::entity::EntityBase;
+use crate::entity::living::LivingEntity;
+use crate::entity::mob::raider::is_raider;
 use crate::world::World;
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::block_properties::HorizontalFacing;
+use pumpkin_data::effect::StatusEffect;
+use pumpkin_data::potion::Effect;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::position::BlockPos;
 use std::any::Any;
 use std::sync::Arc;
+
+const RAIDER_SEARCH_RADIUS: f64 = 48.0;
+const RAIDER_HEAR_DISTANCE: f64 = 32.0;
+const GLOW_DURATION: i32 = 60;
 
 pub struct BellBlockEntity {
     pub position: BlockPos,
@@ -38,10 +48,44 @@ impl BellBlockEntity {
             self.ringing.store(true);
         }
     }
-    pub const fn raiders_hear_bell(&self) -> bool {
-        //TODO
+    fn nearby_raiders(&self, world: &World) -> Vec<Arc<dyn EntityBase>> {
+        let search = BoundingBox::from_block(&self.position).expand_all(RAIDER_SEARCH_RADIUS);
+        let center = self.position.to_centered_f64();
+        world
+            .get_entities_at_box(&search)
+            .into_iter()
+            .filter(|entity| {
+                let base = entity.get_entity();
+                entity
+                    .get_living_entity()
+                    .is_some_and(LivingEntity::is_alive)
+                    && !base.is_removed()
+                    && is_raider(base.entity_type)
+                    && base.pos.load().squared_distance_to_vec(&center)
+                        < RAIDER_HEAR_DISTANCE * RAIDER_HEAR_DISTANCE
+            })
+            .collect()
+    }
 
-        false
+    #[must_use]
+    pub fn raiders_hear_bell(&self, world: &World) -> bool {
+        !self.nearby_raiders(world).is_empty()
+    }
+
+    fn make_raiders_glow(&self, world: &World) {
+        for raider in self.nearby_raiders(world) {
+            if let Some(living) = raider.get_living_entity() {
+                living.add_effect(Effect {
+                    effect_type: &StatusEffect::GLOWING,
+                    duration: GLOW_DURATION,
+                    amplifier: 0,
+                    ambient: false,
+                    show_particles: true,
+                    show_icon: true,
+                    blend: false,
+                });
+            }
+        }
     }
 }
 
@@ -62,8 +106,13 @@ impl BlockEntity for BellBlockEntity {
         if self.ring_ticks.load() >= 50 {
             self.ringing.store(false);
             self.ring_ticks.store(0);
+            if !self.resonating.load() {
+                self.resonate_time.store(0);
+            }
         }
-        if self.ring_ticks.load() >= 5 && self.resonate_time.load() == 0 && self.raiders_hear_bell()
+        if self.ring_ticks.load() >= 5
+            && self.resonate_time.load() == 0
+            && self.raiders_hear_bell(world)
         {
             self.resonating.store(true);
             world.play_sound_fine(
@@ -79,6 +128,7 @@ impl BlockEntity for BellBlockEntity {
             if self.resonate_time.load() < 40 {
                 self.resonate_time.fetch_add(1);
             } else {
+                self.make_raiders_glow(world);
                 self.resonating.store(false);
             }
         }
