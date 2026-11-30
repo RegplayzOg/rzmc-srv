@@ -121,7 +121,30 @@ impl Goal for HealRaiderTargetGoal {
     }
 
     fn should_continue(&mut self, mob: &dyn Mob) -> bool {
-        self.track_target_goal.should_continue(mob)
+        let Some(witch) = mob.cast_any().downcast_ref::<WitchEntity>() else {
+            return false;
+        };
+        let Some(target) = mob.get_mob_entity().get_target() else {
+            return false;
+        };
+        let Some(living) = target.get_living_entity() else {
+            return false;
+        };
+        let range = self
+            .track_target_goal
+            .follow_range(mob.get_mob_entity());
+        witch.has_active_raid()
+            && living.entity.is_alive()
+            && living.health.load() < living.get_max_health()
+            && target
+                .get_mob()
+                .is_some_and(|other| other.as_raider().is_some())
+            && mob
+                .get_entity()
+                .pos
+                .load()
+                .squared_distance_to_vec(&living.entity.pos.load())
+                <= range * range
     }
 
     fn start(&mut self, mob: &dyn Mob) {
