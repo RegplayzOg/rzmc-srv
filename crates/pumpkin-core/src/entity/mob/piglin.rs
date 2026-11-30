@@ -129,7 +129,19 @@ impl PiglinEntity {
 
             let target_selector = &mob_arc.mob_entity.target_selector;
 
-            target_selector.add_goal(1, Box::new(RevengeGoal::new(true)));
+            target_selector.add_goal(
+                1,
+                Box::new(
+                    RevengeGoal::new(true)
+                        .ignoring(|entity_type| entity_type == &EntityType::PIGLIN)
+                        .alerting_only(|other| {
+                            other
+                                .cast_any()
+                                .downcast_ref::<PiglinEntity>()
+                                .is_some_and(PiglinEntity::is_adult)
+                        }),
+                ),
+            );
 
             target_selector.add_goal(
                 2,

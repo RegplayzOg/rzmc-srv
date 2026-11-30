@@ -120,6 +120,43 @@ impl PiglinAi {
             || Self::is_loved_item(&inventory.off_hand_item())
     }
 
+    pub fn anger_nearby_piglins(
+        world: &crate::world::World,
+        player: &Arc<Player>,
+        only_if_can_see: bool,
+    ) {
+        use crate::plugin::api::events::entity::entity_target::TargetReason;
+        use pumpkin_util::math::boundingbox::BoundingBox;
+
+        if Self::is_wearing_safe_armor(&player.living_entity) {
+            return;
+        }
+        let pos = player.get_entity().pos.load();
+        let range = Self::PLAYER_ANGER_RANGE;
+        let search = BoundingBox::new(pos, pos.add_raw(1.0, 1.0, 1.0)).expand(range, range, range);
+        let attacker: Arc<dyn EntityBase> = player.clone();
+        for other in world.get_entities_at_box(&search) {
+            let Some(mob) = other.get_mob() else {
+                continue;
+            };
+            let Some(piglin) = mob.cast_any().downcast_ref::<PiglinEntity>() else {
+                continue;
+            };
+            if !piglin.is_adult() {
+                continue;
+            }
+            if only_if_can_see && !mob.has_line_of_sight(player.get_entity()) {
+                continue;
+            }
+            if let Some(current) = piglin.mob_entity.get_target()
+                && current.get_entity().entity_id != player.get_entity().entity_id
+            {
+                continue;
+            }
+            mob.set_mob_target(Some(attacker.clone()), TargetReason::TargetAttackedEntity);
+        }
+    }
+
     #[must_use]
     pub fn is_admiring_disabled(piglin: &PiglinEntity) -> bool {
         piglin.is_admiring_disabled()
