@@ -1230,7 +1230,11 @@ fn source_predicate_passes(context: &CommandContext) -> Result<bool, CommandSynt
         world: Some(world),
         this_entity: context.source.entity.as_deref(),
         position: Some(context.source.position),
-        world_time: world.level_info.load().day_time as u64,
+        world_time: world
+            .level_time
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .time_of_day as u64,
         ..Default::default()
     };
     Ok(crate::world::loot::evaluate_predicate_value(&predicate, &params))

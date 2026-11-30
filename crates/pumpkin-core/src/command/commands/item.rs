@@ -451,7 +451,11 @@ impl CommandExecutor for BlockModifyExecutor {
                 f64::from(pos.0.y) + 0.5,
                 f64::from(pos.0.z) + 0.5,
             )),
-            world_time: world.level_info.load().day_time as u64,
+            world_time: world
+                .level_time
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .time_of_day as u64,
             ..Default::default()
         };
         let result = modified_stack(&modifier, inventory.get_stack(slot), &ctx);
@@ -493,7 +497,11 @@ impl CommandExecutor for EntityModifyExecutor {
                 world: Some(&world),
                 this_entity: Some(target.as_ref()),
                 position: Some(position),
-                world_time: world.level_info.load().day_time as u64,
+                world_time: world
+                    .level_time
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .time_of_day as u64,
                 ..Default::default()
             };
             let result = modified_stack(&modifier, stack, &ctx);
