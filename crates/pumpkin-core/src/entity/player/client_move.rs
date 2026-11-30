@@ -135,6 +135,9 @@ impl Player {
             'after: {
                 if event.is_flying {
                     self.living_entity.fall_distance.store(0.0);
+                    if self.living_entity.entity.is_fall_flying() {
+                        self.living_entity.entity.stop_fall_flying();
+                    }
                 }
                 self.abilities.lock().unwrap_or_else(std::sync::PoisonError::into_inner).flying = event.is_flying;
                 self.send_abilities_update();

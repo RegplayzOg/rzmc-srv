@@ -1,4 +1,5 @@
 use super::EnderDragonPhase;
+use crate::entity::EntityBase;
 use crate::entity::boss::ender_dragon::EnderDragonEntity;
 
 pub struct SitAttackingPhase;
@@ -6,6 +7,16 @@ pub struct SitAttackingPhase;
 impl super::Phase for SitAttackingPhase {
     fn get_type(&self) -> EnderDragonPhase {
         EnderDragonPhase::SitAttacking
+    }
+
+    fn on_hurt(
+        &self,
+        _dragon: &EnderDragonEntity,
+        source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+        damage: f32,
+    ) -> f32 {
+        super::sitting_on_hurt(source, damage)
     }
 
     fn begin(&self, dragon: &EnderDragonEntity) {

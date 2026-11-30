@@ -657,6 +657,10 @@ pub trait EntityBase: Send + Sync + std::any::Any {
         false
     }
 
+    fn get_parts(&self) -> Vec<Arc<dyn EntityBase>> {
+        Vec::new()
+    }
+
     /// Called while the entity is at the top of a bubble column. Projectiles get the uncapped push.
     fn on_above_bubble_column(&self, drag_down: bool, pos: &BlockPos) {
         let entity = self.get_entity();

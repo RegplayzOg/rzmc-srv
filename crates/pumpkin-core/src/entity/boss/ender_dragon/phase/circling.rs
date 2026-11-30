@@ -1,4 +1,5 @@
 use super::EnderDragonPhase;
+use crate::entity::EntityBase;
 use crate::entity::boss::ender_dragon::{EnderDragonEntity, Vector3Ext, find_path};
 use pumpkin_util::math::vector3::Vector3;
 use std::sync::atomic::Ordering;
@@ -8,6 +9,23 @@ pub struct CirclingPhase;
 impl super::Phase for CirclingPhase {
     fn get_type(&self) -> EnderDragonPhase {
         EnderDragonPhase::Circling
+    }
+
+    fn on_hurt(
+        &self,
+        dragon: &EnderDragonEntity,
+        _source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+        damage: f32,
+    ) -> f32 {
+        if let Some(player) = cause.and_then(EntityBase::get_player) {
+            *dragon
+                .target_player
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(player.gameprofile.id);
+            dragon.set_phase(EnderDragonPhase::Strafing);
+        }
+        damage
     }
 
     fn tick(&self, dragon: &EnderDragonEntity) {

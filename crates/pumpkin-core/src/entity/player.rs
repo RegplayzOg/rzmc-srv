@@ -3902,7 +3902,7 @@ impl Player {
         if entity.movement.load().y > -0.5 && self.living_entity.fall_distance.load() > 1.0 {
             self.living_entity.fall_distance.store(1.0);
         }
-        if !self.can_glide() {
+        if !self.can_glide() || entity.is_in_liquid() {
             if self.glide_stop_allowed() {
                 entity.set_fall_flying(false);
                 self.fall_fly_ticks.store(0, Ordering::Relaxed);
@@ -3998,7 +3998,6 @@ impl Player {
     }
 
     pub fn progress_motion(&self, delta_pos: Vector3<f64>) {
-        // TODO: gliding...
         let entity = &self.living_entity.entity;
         let (rate, distance) = if self.is_swimming() || entity.is_submerged_in_water() {
             (0.01, delta_pos.length())

@@ -146,7 +146,17 @@ pub fn from_type(
     world: &Arc<World>,
     uuid: Uuid,
 ) -> Arc<dyn EntityBase> {
-    let entity = Entity::from_uuid(uuid, world.clone(), position, entity_type);
+    let entity = if entity_type == &EntityType::ENDER_DRAGON {
+        Entity::from_uuid_with_id(
+            Entity::reserve_ids(EnderDragonEntity::ENTITY_ID_SPAN),
+            uuid,
+            world.clone(),
+            position,
+            entity_type,
+        )
+    } else {
+        Entity::from_uuid(uuid, world.clone(), position, entity_type)
+    };
 
     let mob: Arc<dyn EntityBase> = match entity_type.id {
         // Zombie
