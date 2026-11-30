@@ -5352,7 +5352,6 @@ impl World {
         for entity in self
             .entity_index
             .query(self.entities.load_full(), bounding_box)
-            .chain(self.parts_at_box(&bounding_box))
         {
             if predicate(entity.as_ref()) {
                 entity_islands::check_reached(entity.get_entity().entity_id);
@@ -5401,16 +5400,6 @@ impl World {
             }
             entity_islands::check_reached(entity.get_entity().entity_id);
             list.push(entity.clone());
-            if list.len() > max_list_capacity {
-                return;
-            }
-        }
-        for part in self.entity_parts.load().iter() {
-            if !predicate(part.as_ref()) {
-                continue;
-            }
-            entity_islands::check_reached(part.get_entity().entity_id);
-            list.push(part.clone());
             if list.len() > max_list_capacity {
                 return;
             }
