@@ -127,8 +127,6 @@ impl ShulkerBoxBlock {
     const LID_OPEN_PROGRESS: f64 = 0.5;
     const LID_OPEN_INSET: f64 = 1.0E-6;
 
-    /// Vanilla `ShulkerBoxBlock.canOpen`: only a fully closed lid needs room to open.
-    /// A box that still has viewers is open even before its animation event is processed.
     fn can_open(world: &World, position: &BlockPos) -> bool {
         if let Some(block_entity) = world.get_block_entity(position)
             && let Some(shulker_box) = block_entity
