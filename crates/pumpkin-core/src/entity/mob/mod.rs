@@ -2316,6 +2316,14 @@ pub trait Mob: EntityBase + Send + Sync {
 
     fn do_push(&self, _entity: &Arc<dyn EntityBase>) {}
 
+    fn mob_parts(&self) -> Vec<Arc<dyn EntityBase>> {
+        Vec::new()
+    }
+
+    fn mob_can_hit(&self) -> bool {
+        true
+    }
+
     /// Runs before the normal damage path; `Some` ends the damage with that result.
     fn mob_hurt_server(
         &self,
@@ -3223,7 +3231,11 @@ impl<T: Mob + Send + 'static> EntityBase for T {
     }
 
     fn can_hit(&self) -> bool {
-        true
+        self.mob_can_hit()
+    }
+
+    fn get_parts(&self) -> Vec<Arc<dyn EntityBase>> {
+        self.mob_parts()
     }
 
     fn deflection(&self, projectile: &dyn EntityBase) -> ProjectileDeflection {

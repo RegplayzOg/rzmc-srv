@@ -1,5 +1,7 @@
 use pumpkin_data::damage::DamageType;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::tag::{self, Taggable};
+use pumpkin_util::math::boundingbox::EntityDimensions;
 use pumpkin_data::{Block, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -158,16 +160,39 @@ pub fn find_path(
     path
 }
 
+const PART_DIMENSIONS: [(f32, f32); 8] = [
+    (1.0, 1.0),
+    (3.0, 3.0),
+    (5.0, 3.0),
+    (2.0, 2.0),
+    (2.0, 2.0),
+    (2.0, 2.0),
+    (4.0, 2.0),
+    (4.0, 2.0),
+];
+const PART_HEAD: usize = 0;
+const SITTING_DAMAGE_FRACTION: f32 = 0.25;
+
 pub struct EnderDragonPart {
     pub entity: Entity,
     pub dragon_uuid: uuid::Uuid,
+    pub is_head: bool,
 }
 
 impl EnderDragonPart {
-    pub const fn new(entity: Entity, dragon_uuid: uuid::Uuid) -> Self {
+    pub fn new(entity: Entity, dragon_uuid: uuid::Uuid, index: usize) -> Self {
+        let (width, height) = PART_DIMENSIONS[index];
+        let dimensions = EntityDimensions::new(width, height, height * 0.5);
+        entity.entity_dimension.store(dimensions);
+        entity.bounding_box.store(Entity::make_bounding_box(
+            entity.entity_type,
+            entity.pos.load(),
+            &dimensions,
+        ));
         Self {
             entity,
             dragon_uuid,
+            is_head: index == PART_HEAD,
         }
     }
 }
@@ -177,17 +202,31 @@ impl EntityBase for EnderDragonPart {
         &self.entity
     }
 
-    fn damage(&self, source: &dyn EntityBase, amount: f32, damage_type: DamageType) -> bool {
+    fn damage_with_context(
+        &self,
+        _caller: &dyn EntityBase,
+        amount: f32,
+        damage_type: DamageType,
+        position: Option<Vector3<f64>>,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+    ) -> bool {
         let world = self.entity.world.load();
-        if let Some(dragon_base) = world
-            .entities
-            .load()
-            .iter()
-            .find(|e| e.get_entity().entity_uuid == self.dragon_uuid)
-        {
-            return dragon_base.damage(source, amount, damage_type);
-        }
-        false
+        let Some(dragon) = world.get_entity_by_uuid(self.dragon_uuid) else {
+            return false;
+        };
+        let Some(dragon_entity) = dragon.cast_any().downcast_ref::<EnderDragonEntity>() else {
+            return false;
+        };
+        dragon_entity.hurt_part(
+            dragon.as_ref(),
+            self,
+            amount,
+            damage_type,
+            position,
+            source,
+            cause,
+        )
     }
 
     fn cast_any(&self) -> &dyn std::any::Any {
@@ -238,26 +277,24 @@ pub struct EnderDragonEntity {
 }
 
 impl EnderDragonEntity {
+    pub const ENTITY_ID_SPAN: i32 = PART_DIMENSIONS.len() as i32 + 1;
+
     pub fn new(entity: Entity) -> Arc<Self> {
         entity.no_physics.store(true, Ordering::Relaxed);
         let base_id = entity.entity_id;
         let dragon_uuid = entity.entity_uuid;
         let world = entity.world.load();
 
-        let _ = Entity::reserve_ids(8);
-
         let mut parts = Vec::new();
-        for i in 1..=8 {
+        for i in 0..PART_DIMENSIONS.len() {
             let part_entity = Entity::from_uuid_with_id(
-                base_id + i,
+                base_id + 1 + i as i32,
                 uuid::Uuid::new_v4(),
                 world.clone(),
                 entity.pos.load(),
                 &EntityType::ENDER_DRAGON,
             );
-            let part = Arc::new(EnderDragonPart::new(part_entity, dragon_uuid));
-            // TODO: world.add_entity_silent(part.clone() as Arc<dyn EntityBase>);
-            parts.push(part);
+            parts.push(Arc::new(EnderDragonPart::new(part_entity, dragon_uuid, i)));
         }
 
         Arc::new(Self {
@@ -850,17 +887,81 @@ impl EnderDragonEntity {
         self.tick_parts();
     }
 
-    pub fn hurt(&self, damage: f32) {
+    #[expect(clippy::too_many_arguments)]
+    pub fn hurt_part(
+        &self,
+        caller: &dyn EntityBase,
+        part: &EnderDragonPart,
+        amount: f32,
+        damage_type: DamageType,
+        position: Option<Vector3<f64>>,
+        source: Option<&dyn EntityBase>,
+        cause: Option<&dyn EntityBase>,
+    ) -> bool {
         let phase_type: EnderDragonPhase = *self
             .phase
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if phase_type.is_sitting() {
-            *self
-                .sitting_damage_received
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) += damage;
+        if phase_type == EnderDragonPhase::Dying {
+            return false;
         }
+
+        let mut damage = self
+            .phase_manager
+            .get_phase(phase_type)
+            .on_hurt(self, source, cause, amount);
+        if !part.is_head {
+            damage = damage / 4.0 + damage.min(1.0);
+        }
+        if damage < 0.01 {
+            return false;
+        }
+
+        let hurt_by_player = cause.or(source).is_some_and(|e| e.get_player().is_some());
+        if !hurt_by_player
+            && !damage_type.has_tag(&tag::DamageType::MINECRAFT_ALWAYS_HURTS_ENDER_DRAGONS)
+        {
+            return true;
+        }
+
+        let living = &self.mob_entity.living_entity;
+        let health_before = living.health.load();
+        let lethal = damage >= health_before;
+        let perched = matches!(
+            phase_type,
+            EnderDragonPhase::SitAttacking | EnderDragonPhase::SitBreathing
+        );
+        let applied = if lethal && !perched {
+            (health_before - 1.0).max(0.0)
+        } else {
+            damage
+        };
+        if applied > 0.0 {
+            living.damage_with_context(caller, applied, damage_type, position, source, cause);
+        }
+        if lethal {
+            self.set_phase(EnderDragonPhase::Dying);
+        }
+
+        if perched {
+            let dealt = health_before - living.health.load();
+            let exceeded = {
+                let mut received = self
+                    .sitting_damage_received
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *received += dealt;
+                let exceeded = *received > SITTING_DAMAGE_FRACTION * living.get_max_health();
+                if exceeded {
+                    *received = 0.0;
+                }
+                exceeded
+            };
+            if exceeded {
+                self.set_phase(EnderDragonPhase::TakingOff);
+            }
+        }
+        true
     }
 }
 
@@ -871,6 +972,32 @@ impl Mob for EnderDragonEntity {
 
     fn mob_tick(&self, _caller: &dyn EntityBase) {
         self.ai_step();
+    }
+
+    fn mob_parts(&self) -> Vec<Arc<dyn EntityBase>> {
+        self.parts
+            .iter()
+            .map(|part| part.clone() as Arc<dyn EntityBase>)
+            .collect()
+    }
+
+    fn mob_can_hit(&self) -> bool {
+        false
+    }
+
+    fn mob_hurt_server(
+        &self,
+        _amount: f32,
+        damage_type: DamageType,
+        _position: Option<Vector3<f64>>,
+        _source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+    ) -> Option<bool> {
+        if damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_INVULNERABILITY) {
+            None
+        } else {
+            Some(false)
+        }
     }
 
     fn on_damage(&self, _damage_type: DamageType, _source: Option<&dyn EntityBase>) {

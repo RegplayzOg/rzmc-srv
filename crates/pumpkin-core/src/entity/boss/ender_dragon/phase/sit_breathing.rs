@@ -1,6 +1,6 @@
 use super::EnderDragonPhase;
 use crate::entity::{
-    Entity, area_effect_cloud::AreaEffectCloudEntity, boss::ender_dragon::EnderDragonEntity,
+    Entity, EntityBase, area_effect_cloud::AreaEffectCloudEntity, boss::ender_dragon::EnderDragonEntity,
 };
 use pumpkin_data::entity::EntityType;
 use pumpkin_util::math::vector3::Vector3;
@@ -10,6 +10,16 @@ pub struct SitBreathingPhase;
 impl super::Phase for SitBreathingPhase {
     fn get_type(&self) -> EnderDragonPhase {
         EnderDragonPhase::SitBreathing
+    }
+
+    fn on_hurt(
+        &self,
+        _dragon: &EnderDragonEntity,
+        source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+        damage: f32,
+    ) -> f32 {
+        super::sitting_on_hurt(source, damage)
     }
 
     fn begin(&self, dragon: &EnderDragonEntity) {

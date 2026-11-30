@@ -249,6 +249,9 @@ pub struct World {
     /// A map of active entities within the world, keyed by their unique UUID.
     /// This does not include players.
     pub entities: ArcSwap<Vec<Arc<dyn EntityBase>>>,
+    /// Hit boxes owned by entities in `entities` (vanilla part entities). They are never
+    /// ticked, tracked or saved, and are removed together with their owner.
+    entity_parts: ArcSwap<Vec<Arc<dyn EntityBase>>>,
     pub(crate) entity_index: Arc<EntityIndex>,
     island_schedule: std::sync::Mutex<entity_islands::Schedule>,
     /// The world's scoreboard, used for tracking scores, objectives, and display information.
@@ -453,6 +456,7 @@ impl World {
             level_info,
             players: ArcSwap::new(Arc::new(Vec::new())),
             entities: ArcSwap::new(Arc::new(Vec::new())),
+            entity_parts: ArcSwap::new(Arc::new(Vec::new())),
             entity_index: Arc::default(),
             island_schedule: std::sync::Mutex::default(),
             scoreboard: std::sync::Mutex::new(Scoreboard::default()),
@@ -5057,6 +5061,15 @@ impl World {
             entity_islands::check_reached(id);
             return Some(entity);
         }
+        if let Some(part) = self
+            .entity_parts
+            .load()
+            .iter()
+            .find(|part| part.get_entity().entity_id == id)
+        {
+            entity_islands::check_reached(id);
+            return Some(part.clone());
+        }
         if let Some(player) = self
             .entity_index
             .player_by_id(&self.players.load_full(), id)
@@ -5077,10 +5090,20 @@ impl World {
         None
     }
 
+    fn parts_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<dyn EntityBase>> {
+        self.entity_parts
+            .load()
+            .iter()
+            .filter(|part| aabb.intersects(&part.get_entity().bounding_box.load()))
+            .cloned()
+            .collect()
+    }
+
     // Gets all entities at a Box
     pub fn get_all_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<dyn EntityBase>> {
         self.entity_index
             .query(self.entities.load_full(), *aabb)
+            .chain(self.parts_at_box(aabb))
             .chain(
                 self.entity_index
                     .query_players(self.players.load_full(), *aabb)
@@ -5094,6 +5117,7 @@ impl World {
     pub fn get_entities_at_box(&self, aabb: &BoundingBox) -> Vec<Arc<dyn EntityBase>> {
         self.entity_index
             .query(self.entities.load_full(), *aabb)
+            .chain(self.parts_at_box(aabb))
             .inspect(|entity| entity_islands::check_reached(entity.get_entity().entity_id))
             .collect()
     }
@@ -5105,7 +5129,12 @@ impl World {
         matches: impl Fn(&'static EntityType) -> bool,
     ) -> Vec<Arc<dyn EntityBase>> {
         self.entity_index
-            .query_types(self.entities.load_full(), *aabb, matches)
+            .query_types(self.entities.load_full(), *aabb, &matches)
+            .chain(
+                self.parts_at_box(aabb)
+                    .into_iter()
+                    .filter(|part| matches(part.get_entity().entity_type)),
+            )
             .inspect(|entity| entity_islands::check_reached(entity.get_entity().entity_id))
             .collect()
     }
@@ -5324,6 +5353,7 @@ impl World {
         for entity in self
             .entity_index
             .query(self.entities.load_full(), bounding_box)
+            .chain(self.parts_at_box(&bounding_box))
         {
             if predicate(entity.as_ref()) {
                 entity_islands::check_reached(entity.get_entity().entity_id);
@@ -5375,7 +5405,16 @@ impl World {
             if list.len() > max_list_capacity {
                 return;
             }
-            // TODO: Implement ender dragon handling
+        }
+        for part in self.entity_parts.load().iter() {
+            if !predicate(part.as_ref()) {
+                continue;
+            }
+            entity_islands::check_reached(part.get_entity().entity_id);
+            list.push(part.clone());
+            if list.len() > max_list_capacity {
+                return;
+            }
         }
     }
 
@@ -5612,7 +5651,46 @@ impl World {
             new_entities
         });
         self.record_tick_spawn(entity.get_entity().entity_id);
+        self.register_parts(&entity);
         self.add_pending_riders(&entity);
+    }
+
+    fn register_parts(&self, owner: &Arc<dyn EntityBase>) {
+        let parts = owner.get_parts();
+        if parts.is_empty() {
+            return;
+        }
+        self.entity_parts.rcu(|current| {
+            let mut next = (**current).clone();
+            next.extend(parts.iter().cloned());
+            next
+        });
+    }
+
+    fn unregister_parts(&self, owner: &dyn EntityBase) {
+        let parts = owner.get_parts();
+        if parts.is_empty() {
+            return;
+        }
+        for part in &parts {
+            let base = part.get_entity();
+            if base
+                .removal_reason
+                .compare_exchange(None, Some(RemovalReason::Discarded))
+                .is_ok()
+            {
+                base.removed.store(true, Ordering::Release);
+            }
+        }
+        self.entity_parts.rcu(|current| {
+            let mut next = (**current).clone();
+            next.retain(|existing| {
+                !parts
+                    .iter()
+                    .any(|part| part.get_entity().entity_id == existing.get_entity().entity_id)
+            });
+            next
+        });
     }
 
     /// Records the sequential order of an entity spawned while an entity ticks.
@@ -5767,6 +5845,7 @@ impl World {
             new_entities
         });
         self.record_tick_spawn(entity.get_entity().entity_id);
+        self.register_parts(&entity);
         self.add_pending_riders(&entity);
     }
 
@@ -5800,6 +5879,7 @@ impl World {
 
         self.spawn_state.load().remove_entity(self, entity);
         self.entity_tracker.remove_entity(entity, self);
+        self.unregister_parts(entity);
         self.entities.rcu(|current_entities| {
             let mut new_entities = (**current_entities).clone();
             new_entities.retain(|e| e.get_entity().entity_uuid != base_entity.entity_uuid);
@@ -5852,6 +5932,7 @@ impl World {
                 base.removed.store(true, Ordering::Release);
             }
             self.entity_tracker.remove_entity(entity.as_ref(), self);
+            self.unregister_parts(entity.as_ref());
             self.spawn_state.load().remove_entity(self, entity.as_ref());
             if let Some(mob) = entity.get_mob() {
                 mob.get_mob_entity().finish_removal(mob);
@@ -7832,7 +7913,11 @@ impl World {
 
         let mut hits = Vec::new();
 
-        for entity in self.entity_index.query(self.entities.load_full(), ray_box) {
+        for entity in self
+            .entity_index
+            .query(self.entities.load_full(), ray_box)
+            .chain(self.parts_at_box(&ray_box))
+        {
             let bb = entity.get_entity().bounding_box.load();
             if let Some((t, _, hit_pos)) =
                 Self::intersects_aabb_with_hit(start, end, bb.min, bb.max)

@@ -1,4 +1,6 @@
+use crate::entity::EntityBase;
 use crate::entity::boss::ender_dragon::EnderDragonEntity;
+use pumpkin_data::entity::EntityType;
 use pumpkin_util::math::vector3::Vector3;
 use std::sync::Arc;
 
@@ -26,6 +28,21 @@ pub use sit_breathing::SitBreathingPhase;
 pub use strafing::StrafingPhase;
 pub use taking_off::TakingOffPhase;
 
+fn sitting_on_hurt(source: Option<&dyn EntityBase>, damage: f32) -> f32 {
+    let Some(direct) = source else {
+        return damage;
+    };
+    let entity = direct.get_entity();
+    if entity.entity_type == &EntityType::ARROW
+        || entity.entity_type == &EntityType::SPECTRAL_ARROW
+        || entity.entity_type == &EntityType::TRIDENT
+    {
+        entity.set_on_fire_for(1.0);
+        return 0.0;
+    }
+    damage
+}
+
 pub trait Phase: Send + Sync {
     fn get_type(&self) -> EnderDragonPhase;
     fn tick(&self, dragon: &EnderDragonEntity);
@@ -33,6 +50,15 @@ pub trait Phase: Send + Sync {
     fn end(&self, _dragon: &EnderDragonEntity) {}
     fn is_sitting(&self) -> bool {
         false
+    }
+    fn on_hurt(
+        &self,
+        _dragon: &EnderDragonEntity,
+        _source: Option<&dyn EntityBase>,
+        _cause: Option<&dyn EntityBase>,
+        damage: f32,
+    ) -> f32 {
+        damage
     }
     fn get_fly_speed(&self) -> f32 {
         0.6
