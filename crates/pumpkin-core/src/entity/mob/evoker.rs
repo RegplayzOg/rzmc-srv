@@ -473,8 +473,8 @@ impl Goal for EvokerSummonSpellGoal {
             let evoker_pos = evoker_ent.pos.load();
 
             for _ in 0..3 {
-                let offset_x = (rand::random::<i32>() % 5 - 2) as f64;
-                let offset_z = (rand::random::<i32>() % 5 - 2) as f64;
+                let offset_x = f64::from(rand::random_range(-2..=2));
+                let offset_z = f64::from(rand::random_range(-2..=2));
                 let spawn_pos = Vector3::new(
                     evoker_pos.x + offset_x,
                     evoker_pos.y + 1.0,
@@ -482,6 +482,14 @@ impl Goal for EvokerSummonSpellGoal {
                 );
 
                 let vex = from_type(&EntityType::VEX, spawn_pos, &world, Uuid::new_v4());
+                if let Some(vex_mob) = vex
+                    .get_mob()
+                    .and_then(|mob| mob.cast_any().downcast_ref::<super::vex::VexEntity>())
+                {
+                    vex_mob.set_owner(evoker_ent);
+                    vex_mob.set_bound_origin(evoker_ent.block_pos.load());
+                    vex_mob.set_limited_life(20 * (30 + rand::random_range(0..90)));
+                }
                 world.spawn_entity(vex);
             }
         }

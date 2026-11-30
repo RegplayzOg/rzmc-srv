@@ -20,6 +20,7 @@ pub struct BowAttackGoal {
     goal_control: Controls,
     speed: f64,
     attack_interval: i32,
+    hard_attack_interval: i32,
     squared_range: f64,
     attack_time: i32,
     see_time: i32,
@@ -38,10 +39,21 @@ impl BowAttackGoal {
 
     #[must_use]
     pub fn new(speed: f64, attack_interval: i32, range: f32) -> Self {
+        Self::with_hard_interval(speed, attack_interval, attack_interval, range)
+    }
+
+    #[must_use]
+    pub fn with_hard_interval(
+        speed: f64,
+        attack_interval: i32,
+        hard_attack_interval: i32,
+        range: f32,
+    ) -> Self {
         Self {
             goal_control: Controls::MOVE | Controls::LOOK,
             speed,
             attack_interval,
+            hard_attack_interval,
             squared_range: f64::from(range * range),
             attack_time: -1,
             see_time: 0,
@@ -247,7 +259,13 @@ impl Goal for BowAttackGoal {
                 if self.draw_ticks >= Self::DRAW_TIME {
                     self.stop_drawing(mob);
                     Self::shoot(mob, &target);
-                    self.attack_time = self.attack_interval;
+                    let hard = mob.get_entity().world.load().level_info.load().difficulty
+                        == pumpkin_util::Difficulty::Hard;
+                    self.attack_time = if hard {
+                        self.hard_attack_interval
+                    } else {
+                        self.attack_interval
+                    };
                 }
             }
         } else {

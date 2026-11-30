@@ -4,6 +4,8 @@ use pumpkin_data::sound::Sound;
 use pumpkin_util::math::position::BlockPos;
 use std::sync::Arc;
 
+use crate::entity::projectile::arrow::ArrowEntity;
+use pumpkin_data::effect::StatusEffect;
 use crate::entity::{
     Entity, EntityBase,
     mob::{Mob, MobEntity, skeleton::SkeletonEntityBase},
@@ -28,6 +30,11 @@ impl Mob for StraySkeletonEntity {
 
     fn mob_play_step_sound(&self, _pos: &BlockPos, _state: &BlockState) {
         self.play_entity_sound(Sound::EntityStrayStep, 0.15, 1.0);
+    }
+
+    fn get_arrow(&self, arrow: ArrowEntity) -> ArrowEntity {
+        arrow.add_effect(&StatusEffect::SLOWNESS, 600);
+        arrow
     }
 
     fn get_mob_entity(&self) -> &MobEntity {

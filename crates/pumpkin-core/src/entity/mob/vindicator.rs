@@ -7,13 +7,16 @@ use pumpkin_nbt::compound::NbtCompound;
 use crate::entity::ai::behavior::fleeing::{self, Flee};
 use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::target_match::TargetMatch;
+use crate::world::World;
 use crate::entity::{
     Entity,
     ai::goal::{
+        active_target::ActiveTargetGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
         melee_attack::MeleeAttackGoal, open_door::OpenDoorGoal, swim::SwimGoal,
         wander_around::WanderAroundGoal,
     },
+    living::LivingEntity,
     mob::{
         Mob, MobEntity,
         patrol::{LongDistancePatrolGoal, PatrolData, PatrollingMonster},
@@ -31,6 +34,15 @@ const VINDICATOR_HUNTS: &[Hunt] = &[
     Hunt::new(3, TargetMatch::VILLAGER_LIKE, true),
     Hunt::new(3, TargetMatch::Type(&EntityType::IRON_GOLEM), true),
 ];
+
+fn is_johnny(mob: &dyn Mob) -> bool {
+    mob.get_entity()
+        .custom_name
+        .load()
+        .as_ref()
+        .as_ref()
+        .is_some_and(|name| name.clone().get_text() == "Johnny")
+}
 
 pub struct VindicatorEntity {
     pub mob_entity: MobEntity,
@@ -74,7 +86,18 @@ impl VindicatorEntity {
             let target_selector = &mob_arc.mob_entity.target_selector;
             target_selector.add_goal(1, raider::revenge_goal());
             hunting::apply(target_selector, &mob_arc.mob_entity, VINDICATOR_HUNTS);
-            // TODO: VindicatorJohnnyAttackGoal at 4.
+            target_selector.add_goal(
+                4,
+                Box::new(ActiveTargetGoal::new(
+                    &mob_arc.mob_entity,
+                    TargetMatch::Any,
+                    0,
+                    true,
+                    true,
+                    None::<fn(&LivingEntity, &World) -> bool>,
+                ))
+                .gated_by(is_johnny),
+            );
         };
 
         mob_arc

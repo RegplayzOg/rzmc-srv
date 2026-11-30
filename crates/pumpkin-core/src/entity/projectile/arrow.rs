@@ -141,6 +141,39 @@ impl ArrowEntity {
         arrow
     }
 
+    pub fn add_effect(&self, effect: &'static pumpkin_data::effect::StatusEffect, duration: i32) {
+        use pumpkin_data::data_component::DataComponent;
+        use pumpkin_data::data_component_impl::{
+            DataComponentImpl, PotionContentsImpl, StatusEffectInstance,
+        };
+        let mut stack = self
+            .item_stack
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        stack
+            .patch
+            .retain(|(component, _)| *component != DataComponent::PotionContents);
+        stack.patch.push((
+            DataComponent::PotionContents,
+            Some(
+                PotionContentsImpl {
+                    potion_id: None,
+                    custom_color: None,
+                    custom_effects: vec![StatusEffectInstance {
+                        effect_id: effect.minecraft_name.into(),
+                        amplifier: 0,
+                        duration,
+                        ambient: false,
+                        show_particles: true,
+                        show_icon: true,
+                    }],
+                    custom_name: None,
+                }
+                .to_dyn(),
+            ),
+        ));
+    }
+
     #[must_use]
     pub fn get_weapon_item(&self) -> Option<ItemStack> {
         self.weapon.read().ok().and_then(|w| w.clone())

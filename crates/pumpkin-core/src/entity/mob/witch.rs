@@ -12,12 +12,14 @@ use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tag::{self, Taggable};
 use pumpkin_data::tracked_data;
 
-use crate::entity::ai::behavior::hunting::{self, Hunt};
-use crate::entity::ai::target_match::TargetMatch;
+use crate::entity::ai::goal::to_goal_ticks;
+use crate::entity::ai::goal::track_target::TrackTargetGoal;
+use crate::entity::ai::target_match::{SearchArea, TargetMatch};
+use crate::plugin::api::events::entity::entity_target::TargetReason;
 use crate::entity::{
     Entity, EntityBase,
     ai::goal::{
-        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
+        Controls, Goal, active_target::ActiveTargetGoal, look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
         ranged_attack::RangedAttackGoal, revenge::RevengeGoal, swim::SwimGoal,
         wander_around::WanderAroundGoal,
     },
@@ -54,13 +56,127 @@ fn create_potion_stack(item: &'static Item, potion: &'static Potion) -> ItemStac
 /// Represents a Witch, a hostile ranged mob that throws splash potions and drinks restorative potions.
 ///
 /// Wiki: <https://minecraft.wiki/w/Witch>
-const WITCH_HUNTS: &[Hunt] = &[Hunt::new(3, TargetMatch::Type(&EntityType::PLAYER), true)];
+
+const HEAL_COOLDOWN_TICKS: i32 = 200;
+
+fn witch_can_attack_players(mob: &dyn Mob) -> bool {
+    mob.cast_any()
+        .downcast_ref::<WitchEntity>()
+        .is_none_or(|witch| witch.heal_cooldown.load(Ordering::Relaxed) <= 0)
+}
+
+pub struct HealRaiderTargetGoal {
+    track_target_goal: TrackTargetGoal,
+    target: Option<Weak<dyn EntityBase>>,
+}
+
+impl HealRaiderTargetGoal {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            track_target_goal: TrackTargetGoal::new(true, false),
+            target: None,
+        }
+    }
+
+    fn find_target(&mut self, mob: &dyn Mob) {
+        let mob_entity = mob.get_mob_entity();
+        let range = self.track_target_goal.follow_range(mob_entity);
+        let entity = mob.get_entity();
+        let world = entity.world.load();
+        let area = SearchArea::from_eyes(entity, range, range);
+        let own_id = entity.entity_id;
+        let found = TargetMatch::Any.find_nearest(&world, &area, |candidate| {
+            let candidate_entity = candidate.get_entity();
+            candidate_entity.entity_id != own_id
+                && candidate_entity.entity_type != &EntityType::WITCH
+                && candidate_entity.is_alive()
+                && candidate
+                    .get_mob()
+                    .is_some_and(|other| other.as_raider().is_some())
+        });
+        self.target = found.as_ref().map(Arc::downgrade);
+    }
+}
+
+impl Default for HealRaiderTargetGoal {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Goal for HealRaiderTargetGoal {
+    fn can_start(&mut self, mob: &dyn Mob) -> bool {
+        let Some(witch) = mob.cast_any().downcast_ref::<WitchEntity>() else {
+            return false;
+        };
+        if witch.heal_cooldown.load(Ordering::Relaxed) > 0 || !rand::random::<bool>() {
+            return false;
+        }
+        if !witch.has_active_raid() {
+            return false;
+        }
+        self.find_target(mob);
+        self.target.as_ref().and_then(Weak::upgrade).is_some()
+    }
+
+    fn should_continue(&mut self, mob: &dyn Mob) -> bool {
+        let Some(witch) = mob.cast_any().downcast_ref::<WitchEntity>() else {
+            return false;
+        };
+        let Some(target) = mob.get_mob_entity().get_target() else {
+            return false;
+        };
+        let Some(living) = target.get_living_entity() else {
+            return false;
+        };
+        let range = self
+            .track_target_goal
+            .follow_range(mob.get_mob_entity());
+        witch.has_active_raid()
+            && living.entity.is_alive()
+            && living.health.load() < living.get_max_health()
+            && target
+                .get_mob()
+                .is_some_and(|other| other.as_raider().is_some())
+            && mob
+                .get_entity()
+                .pos
+                .load()
+                .squared_distance_to_vec(&living.entity.pos.load())
+                <= range * range
+    }
+
+    fn start(&mut self, mob: &dyn Mob) {
+        if let Some(witch) = mob.cast_any().downcast_ref::<WitchEntity>() {
+            witch
+                .heal_cooldown
+                .store(to_goal_ticks(HEAL_COOLDOWN_TICKS), Ordering::Relaxed);
+        }
+        self.track_target_goal.start_targeting(
+            mob,
+            self.target.as_ref().and_then(Weak::upgrade),
+            TargetReason::Unknown,
+        );
+        self.track_target_goal.start(mob);
+    }
+
+    fn stop(&mut self, mob: &dyn Mob) {
+        self.target = None;
+        self.track_target_goal.stop(mob);
+    }
+
+    fn controls(&self) -> Controls {
+        self.track_target_goal.controls()
+    }
+}
 
 pub struct WitchEntity {
     pub mob_entity: MobEntity,
     pub raider_data: RaiderData,
     drinking_potion: AtomicBool,
     using_time: AtomicI32,
+    heal_cooldown: AtomicI32,
 }
 
 impl WitchEntity {
@@ -72,6 +188,7 @@ impl WitchEntity {
             raider_data: RaiderData::default(),
             drinking_potion: AtomicBool::new(false),
             using_time: AtomicI32::new(0),
+            heal_cooldown: AtomicI32::new(0),
         };
         let mob_arc = Arc::new(witch);
         let mob_weak: Weak<dyn Mob> = {
@@ -103,8 +220,12 @@ impl WitchEntity {
             goal_selector.add_goal(6, Box::new(RandomLookAroundGoal::default()));
 
             target_selector.add_goal(1, Box::new(RevengeGoal::new(true).ignoring(is_raider)));
-            // TODO: NearestHealableRaiderTargetGoal at 2, attack goal off while healing in a raid.
-            hunting::apply(target_selector, &mob_arc.mob_entity, WITCH_HUNTS);
+            target_selector.add_goal(2, Box::new(HealRaiderTargetGoal::new()));
+            target_selector.add_goal(
+                3,
+                ActiveTargetGoal::with_default(&mob_arc.mob_entity, &EntityType::PLAYER, true)
+                    .gated_by(witch_can_attack_players),
+            );
         };
 
         mob_arc
@@ -143,7 +264,21 @@ impl WitchEntity {
 
         let mut potion = &Potion::HARMING;
 
-        if let Some(target_living) = target.get_living_entity() {
+        let heals_raider = target
+            .get_mob()
+            .is_some_and(|other| other.as_raider().is_some());
+
+        if heals_raider {
+            let low = target
+                .get_living_entity()
+                .is_some_and(|living| living.health.load() <= 4.0);
+            potion = if low {
+                &Potion::HEALING
+            } else {
+                &Potion::REGENERATION
+            };
+            self.mob_entity.set_target(None);
+        } else if let Some(target_living) = target.get_living_entity() {
             let r: f32 = rand::random();
             if dist >= 8.0 && !target_living.has_effect(&StatusEffect::SLOWNESS) {
                 potion = &Potion::SLOWNESS;
@@ -219,6 +354,11 @@ impl Mob for WitchEntity {
         let entity = &self.mob_entity.living_entity.entity;
         let living = &self.mob_entity.living_entity;
         let world = entity.world.load();
+
+        let cooldown = self.heal_cooldown.load(Ordering::Relaxed);
+        if cooldown > 0 {
+            self.heal_cooldown.store(cooldown - 1, Ordering::Relaxed);
+        }
 
         if self.is_drinking_potion() {
             let remaining = self.using_time.fetch_sub(1, Ordering::Relaxed) - 1;
