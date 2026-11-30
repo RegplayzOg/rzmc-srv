@@ -1,6 +1,7 @@
 use std::sync::atomic::{AtomicI32, AtomicI64, AtomicU8, Ordering};
 
 use crate::entity::{Entity, EntityBase, living::LivingEntity};
+use crate::world::game_event::GameEventContext;
 use crossbeam::atomic::AtomicCell;
 use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::{
@@ -8,6 +9,7 @@ use pumpkin_data::{
     damage::DamageType,
     data_component_impl::{EquipmentSlot, EquipmentType},
     entity::{EntityStatus, EntityType},
+    game_event::GameEvent,
     item::Item,
     sound::{Sound, SoundCategory},
     tag::{self, Taggable},
@@ -84,6 +86,11 @@ impl From<NbtTag> for PackedRotation {
         }
     }
 }
+
+const BROKEN_HEALTH_THRESHOLD: f32 = 0.5;
+const IGNITED_FIRE_DAMAGE: f32 = 0.15;
+const BURNING_DAMAGE: f32 = 4.0;
+const IGNITE_SECONDS: f32 = 5.0;
 
 pub struct ArmorStandEntity {
     living_entity: LivingEntity,
@@ -214,10 +221,11 @@ impl ArmorStandEntity {
             .load()
             .drop_stack(&entity.block_pos.load(), armor_stand_item);
 
-        Self::on_break(entity);
+        self.on_break();
     }
 
-    fn on_break(entity: &Entity) {
+    fn on_break(&self) {
+        let entity = self.get_entity();
         let world = entity.world.load();
         world.play_sound(
             Sound::EntityArmorStandBreak,
@@ -225,7 +233,41 @@ impl ArmorStandEntity {
             &entity.pos.load(),
         );
 
-        // TODO: Implement equipment slots and make them drop all of their stored items.
+        self.drop_all_equipment();
+    }
+
+    fn drop_all_equipment(&self) {
+        let entity = self.get_entity();
+        let world = entity.world.load();
+        let block_pos = entity.block_pos.load();
+        let stacks: Vec<ItemStack> = self
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .equipment
+            .drain()
+            .map(|(_, stack)| stack)
+            .filter(|stack| !stack.is_empty())
+            .collect();
+        for stack in stacks {
+            world.drop_stack(&block_pos, stack);
+        }
+    }
+
+    fn cause_damage(&self, amount: f32) {
+        let health = self.living_entity.health.load() - amount;
+        if health <= BROKEN_HEALTH_THRESHOLD {
+            self.on_break();
+            EntityBase::kill(self, self);
+        } else {
+            self.living_entity.health.store(health);
+            let entity = self.get_entity();
+            entity
+                .world
+                .load()
+                .emit_game_event(GameEvent::EntityDamage.name(), entity.pos.load());
+        }
     }
 
     /// Spawns break particles at the armor stand's position.
@@ -329,8 +371,15 @@ impl EntityBase for ArmorStandEntity {
     }
 
     fn kill(&self, _caller: &dyn EntityBase) {
-        self.get_entity().remove();
-        // TODO: emit GameEvent::ENTITY_DIE
+        let entity = self.get_entity();
+        entity.remove();
+        entity.world.load().emit_game_event_with_context(
+            GameEvent::EntityDie.name(),
+            entity.pos.load(),
+            &GameEventContext {
+                source_entity: Some(self),
+            },
+        );
     }
 
     fn damage_with_context(
@@ -360,7 +409,7 @@ impl EntityBase for ArmorStandEntity {
         }
 
         if damage_type.has_tag(&tag::DamageType::MINECRAFT_BYPASSES_INVULNERABILITY) {
-            entity.remove();
+            EntityBase::kill(self, self);
             return false;
         }
 
@@ -370,13 +419,26 @@ impl EntityBase for ArmorStandEntity {
         }
 
         if damage_type.has_tag(&tag::DamageType::MINECRAFT_IS_EXPLOSION) {
-            Self::on_break(entity);
-            entity.remove();
+            self.on_break();
+            EntityBase::kill(self, self);
             return false;
         }
 
-        // TODO: IGNITES_ARMOR_STANDS (in_fire, campfire) - set on fire
-        // TODO: BURNS_ARMOR_STANDS (on_fire) - reduce health
+        if damage_type.has_tag(&tag::DamageType::MINECRAFT_IGNITES_ARMOR_STANDS) {
+            if entity.is_on_fire() {
+                self.cause_damage(IGNITED_FIRE_DAMAGE);
+            } else {
+                self.set_on_fire_for(IGNITE_SECONDS);
+            }
+            return false;
+        }
+
+        if damage_type.has_tag(&tag::DamageType::MINECRAFT_BURNS_ARMOR_STANDS)
+            && self.living_entity.health.load() > BROKEN_HEALTH_THRESHOLD
+        {
+            self.cause_damage(BURNING_DAMAGE);
+            return false;
+        }
 
         let can_break = damage_type.has_tag(&tag::DamageType::MINECRAFT_CAN_BREAK_ARMOR_STAND);
         let always_kills =
@@ -398,7 +460,7 @@ impl EntityBase for ArmorStandEntity {
                 return false;
             } else if player.is_creative() {
                 Self::spawn_break_particles(entity);
-                entity.remove();
+                EntityBase::kill(self, self);
                 return true;
             }
         }
@@ -425,7 +487,7 @@ impl EntityBase for ArmorStandEntity {
                 &entity.block_pos.load().to_f64(),
             );
             self.break_and_drop_items();
-            entity.remove();
+            EntityBase::kill(self, self);
         }
 
         true
