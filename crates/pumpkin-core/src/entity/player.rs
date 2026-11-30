@@ -6196,6 +6196,11 @@ impl Player {
                         .block_registry
                         .broken(&world, block, self, position, server, state);
                 }
+                if block.has_tag(&tag::Block::MINECRAFT_GUARDED_BY_PIGLINS) {
+                    crate::entity::mob::piglin_ai::PiglinAi::anger_nearby_piglins(
+                        &world, self, false,
+                    );
+                }
                 return true;
             }
             return false;
@@ -6215,6 +6220,9 @@ impl Player {
                 server
                     .block_registry
                     .broken(&world, block, self, position, server, state);
+            }
+            if block.has_tag(&tag::Block::MINECRAFT_GUARDED_BY_PIGLINS) {
+                crate::entity::mob::piglin_ai::PiglinAi::anger_nearby_piglins(&world, self, false);
             }
             self.apply_tool_damage_for_block_break(state);
             if block_drop {

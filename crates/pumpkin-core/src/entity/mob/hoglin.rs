@@ -4,7 +4,9 @@ use std::sync::{Arc, Weak};
 use pumpkin_data::BlockState;
 use pumpkin_data::attributes::Attributes;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
+use pumpkin_data::tag;
 use pumpkin_nbt::compound::NbtCompound;
 use pumpkin_util::math::position::BlockPos;
 use pumpkin_util::math::vector3::Vector3;
@@ -15,11 +17,14 @@ use crate::entity::{
     Entity, EntityBase,
     ageable::{AgeableData, AgeableMob},
     ai::goal::{
-        active_target::ActiveTargetGoal, look_around::RandomLookAroundGoal,
-        look_at_entity::LookAtEntityGoal, melee_attack::MeleeAttackGoal, revenge::RevengeGoal,
-        swim::SwimGoal, wander_around::WanderAroundGoal,
+        active_target::ActiveTargetGoal, avoid_repellent::AvoidRepellentGoal, breed::BreedGoal,
+        follow_parent::FollowParentGoal, hoglin_retreat::HoglinRetreatGoal,
+        look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
+        melee_attack::MeleeAttackGoal, revenge::RevengeGoal, swim::SwimGoal,
+        wander_around::WanderAroundGoal,
     },
     mob::{Mob, MobEntity},
+    passive::animal::Animal,
 };
 use crate::world::World;
 
@@ -84,6 +89,16 @@ impl HoglinEntity {
             let goal_selector = &mob_arc.mob_entity.goals_selector;
 
             goal_selector.add_goal(0, Box::new(SwimGoal::default()));
+            goal_selector.add_goal(
+                1,
+                Box::new(AvoidRepellentGoal::new(
+                    &tag::Block::MINECRAFT_HOGLIN_REPELLENTS,
+                    1.0,
+                )),
+            );
+            goal_selector.add_goal(1, Box::new(HoglinRetreatGoal::new(1.0)));
+            goal_selector.add_goal(2, BreedGoal::new(1.0));
+            goal_selector.add_goal(3, Box::new(FollowParentGoal::new(1.1)));
             goal_selector.add_goal(4, Box::new(MeleeAttackGoal::new(1.0, true)));
             goal_selector.add_goal(5, Box::new(WanderAroundGoal::new(1.0)));
             goal_selector.add_goal(
@@ -180,7 +195,12 @@ impl AgeableMob for HoglinEntity {
     }
 }
 
-// TODO: vanilla hoglins are `Animal`s: crimson fungus breeds adults and grows babies.
+impl Animal for HoglinEntity {
+    fn is_food(&self, item_stack: &ItemStack) -> bool {
+        item_stack.item.id == pumpkin_data::item::Item::CRIMSON_FUNGUS.id
+    }
+}
+
 impl Mob for HoglinEntity {
     fn can_be_leashed(&self) -> bool {
         true
@@ -195,6 +215,10 @@ impl Mob for HoglinEntity {
     }
 
     fn as_ageable(&self) -> Option<&dyn AgeableMob> {
+        Some(self)
+    }
+
+    fn as_animal(&self) -> Option<&dyn Animal> {
         Some(self)
     }
 

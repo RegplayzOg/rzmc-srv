@@ -1,15 +1,18 @@
-use std::sync::Arc;
-
 use pumpkin_data::{
     Block, BlockId, BlockState, BlockStateId, Enchantment, Rotation,
     block_properties::{Axis, PaleOakWoodLikeProperties},
     entity::EntityType,
 };
-use pumpkin_util::{GameMode, math::vector3::Vector3};
+use pumpkin_util::{
+    GameMode,
+    math::{position::BlockPos, vector3::Vector3},
+};
+use uuid::Uuid;
 
 use crate::{
     block::{BlockBehaviour, BlockMetadata, BrokenArgs, OnPlaceArgs},
-    entity::Entity,
+    entity::r#type::from_type,
+    world::World,
 };
 
 pub struct InfestedBlock;
@@ -26,6 +29,77 @@ impl BlockMetadata for InfestedBlock {
             BlockId::INFESTED_DEEPSLATE,
         ]
         .into()
+    }
+}
+
+impl InfestedBlock {
+    #[must_use]
+    pub fn is_infested(block: &Block) -> bool {
+        Self::host_of(block).is_some()
+    }
+
+    #[must_use]
+    pub fn host_of(block: &Block) -> Option<&'static Block> {
+        Some(match block.id {
+            id if id == Block::INFESTED_STONE.id => &Block::STONE,
+            id if id == Block::INFESTED_COBBLESTONE.id => &Block::COBBLESTONE,
+            id if id == Block::INFESTED_STONE_BRICKS.id => &Block::STONE_BRICKS,
+            id if id == Block::INFESTED_MOSSY_STONE_BRICKS.id => &Block::MOSSY_STONE_BRICKS,
+            id if id == Block::INFESTED_CRACKED_STONE_BRICKS.id => &Block::CRACKED_STONE_BRICKS,
+            id if id == Block::INFESTED_CHISELED_STONE_BRICKS.id => &Block::CHISELED_STONE_BRICKS,
+            id if id == Block::INFESTED_DEEPSLATE.id => &Block::DEEPSLATE,
+            _ => return None,
+        })
+    }
+
+    #[must_use]
+    pub fn infested_of(block: &Block) -> Option<&'static Block> {
+        Some(match block.id {
+            id if id == Block::STONE.id => &Block::INFESTED_STONE,
+            id if id == Block::COBBLESTONE.id => &Block::INFESTED_COBBLESTONE,
+            id if id == Block::STONE_BRICKS.id => &Block::INFESTED_STONE_BRICKS,
+            id if id == Block::MOSSY_STONE_BRICKS.id => &Block::INFESTED_MOSSY_STONE_BRICKS,
+            id if id == Block::CRACKED_STONE_BRICKS.id => &Block::INFESTED_CRACKED_STONE_BRICKS,
+            id if id == Block::CHISELED_STONE_BRICKS.id => &Block::INFESTED_CHISELED_STONE_BRICKS,
+            id if id == Block::DEEPSLATE.id => &Block::INFESTED_DEEPSLATE,
+            _ => return None,
+        })
+    }
+
+    #[must_use]
+    pub fn infested_state_for(host: &Block, host_state_id: BlockStateId) -> Option<BlockStateId> {
+        let infested = Self::infested_of(host)?;
+        if host == &Block::DEEPSLATE {
+            let host_props = PaleOakWoodLikeProperties::from_state_id(host_state_id);
+            let mut props = PaleOakWoodLikeProperties::default(infested);
+            props.axis = host_props.axis;
+            Some(props.to_state_id(infested))
+        } else {
+            Some(infested.default_state.id)
+        }
+    }
+
+    #[must_use]
+    pub fn host_state_for(infested: &Block, state_id: BlockStateId) -> Option<BlockStateId> {
+        let host = Self::host_of(infested)?;
+        if infested == &Block::INFESTED_DEEPSLATE {
+            let infested_props = PaleOakWoodLikeProperties::from_state_id(state_id);
+            let mut props = PaleOakWoodLikeProperties::default(host);
+            props.axis = infested_props.axis;
+            Some(props.to_state_id(host))
+        } else {
+            Some(host.default_state.id)
+        }
+    }
+
+    pub fn spawn_silverfish(world: &std::sync::Arc<World>, position: &BlockPos) {
+        let pos = Vector3::new(
+            f64::from(position.0.x) + 0.5,
+            f64::from(position.0.y),
+            f64::from(position.0.z) + 0.5,
+        );
+        let silverfish = from_type(&EntityType::SILVERFISH, pos, world, Uuid::new_v4());
+        world.spawn_entity(silverfish);
     }
 }
 
@@ -77,13 +151,6 @@ impl BlockBehaviour for InfestedBlock {
         {
             return;
         }
-        let pos = Vector3::new(
-            f64::from(args.position.0.x) + 0.5,
-            f64::from(args.position.0.y),
-            f64::from(args.position.0.z) + 0.5,
-        );
-        let entity = Entity::new(args.world.clone(), pos, &EntityType::SILVERFISH);
-
-        args.world.spawn_entity(Arc::new(entity));
+        Self::spawn_silverfish(args.world, args.position);
     }
 }

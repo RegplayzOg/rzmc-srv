@@ -1,4 +1,5 @@
 mod goals;
+mod habits;
 
 use std::sync::{
     Arc, Weak,
@@ -21,6 +22,7 @@ use crate::entity::ai::behavior::fleeing::{self, Flee};
 use crate::entity::ai::behavior::hunting::{self, Hunt};
 use crate::entity::ai::goal::active_target::ActiveTargetGoal;
 use crate::entity::ai::goal::avoid_entity::not_creative_or_spectator;
+use crate::entity::ai::goal::climb_on_top_of_powder_snow::ClimbOnTopOfPowderSnowGoal;
 use crate::entity::ai::goal::leap_at_target::LeapAtTargetGoal;
 use crate::entity::ai::target_match::TargetMatch;
 use crate::entity::mob::spawn::SpawnGroupData;
@@ -40,6 +42,7 @@ use crate::world::World;
 use goals::{
     DefendTrustedTargetGoal, FaceplantGoal, FoxGoal, PounceGoal, StalkPreyGoal, melee_attack,
 };
+use habits::{FoxEatBerriesGoal, FoxSeekShelterGoal, FoxSleepGoal};
 
 const FOX_FLEES: &[Flee] = &[
     Flee::new(4, TargetMatch::Type(&EntityType::PLAYER), 16.0, 1.6, 1.4)
@@ -165,13 +168,11 @@ impl FoxEntity {
             let goal_selector = &mob_arc.mob_entity.goals_selector;
             let not_defending: fn(&Self) -> bool = |fox| !fox.is_defending();
 
-            // TODO: ClimbOnTopOfPowderSnowGoal(0), SeekShelterGoal(6), SleepGoal(7),
-            // StrollThroughVillageGoal(9), EatBerriesGoal(10), SearchForItemsGoal(11),
-            // PerchAndSearchGoal(13).
             goal_selector.add_goal(
                 0,
                 Box::new(FoxGoal::new(SwimGoal::default()).on_start(Self::clear_states)),
             );
+            goal_selector.add_goal(0, Box::new(ClimbOnTopOfPowderSnowGoal));
             goal_selector.add_goal(1, Box::new(FaceplantGoal::default()));
             goal_selector.add_goal(
                 2,
@@ -183,7 +184,9 @@ impl FoxEntity {
             );
             fleeing::apply(goal_selector, FOX_FLEES);
             goal_selector.add_goal(5, Box::new(StalkPreyGoal));
+            goal_selector.add_goal(6, Box::new(FoxSeekShelterGoal::new()));
             goal_selector.add_goal(6, Box::new(PounceGoal));
+            goal_selector.add_goal(7, Box::new(FoxSleepGoal::new()));
             goal_selector.add_goal(7, Box::new(melee_attack(1.2)));
             goal_selector.add_goal(
                 8,
@@ -193,6 +196,7 @@ impl FoxEntity {
                         .on_start(Self::clear_states),
                 ),
             );
+            goal_selector.add_goal(10, Box::new(FoxEatBerriesGoal::new()));
             goal_selector.add_goal(10, Box::new(LeapAtTargetGoal::new(0.4)));
             goal_selector.add_goal(11, Box::new(WanderAroundGoal::water_avoiding(1.0)));
             goal_selector.add_goal(

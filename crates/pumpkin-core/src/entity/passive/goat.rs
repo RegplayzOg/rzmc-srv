@@ -22,9 +22,13 @@ use crate::entity::{
         tempt::TemptGoal, wander_around::WanderAroundGoal,
     },
     mob::{Mob, MobEntity},
-    passive::animal::Animal,
+    passive::{
+        animal::Animal,
+        goat_goals::{GoatLongJumpGoal, GoatRamGoal},
+    },
     player::Player,
 };
+use crate::item::items::bucket::fill_bucket_stack;
 
 pub struct GoatEntity {
     pub mob_entity: MobEntity,
@@ -65,6 +69,8 @@ impl GoatEntity {
                 )),
             );
             goal_selector.add_goal(4, Box::new(FollowParentGoal::new(1.25)));
+            goal_selector.add_goal(5, Box::new(GoatRamGoal::new()));
+            goal_selector.add_goal(5, Box::new(GoatLongJumpGoal::new()));
             goal_selector.add_goal(6, Box::new(WanderAroundGoal::new(1.0)));
             goal_selector.add_goal(
                 7,
@@ -206,7 +212,7 @@ impl Mob for GoatEntity {
     fn mob_interact(&self, player: &Arc<Player>, item_stack: &mut ItemStack) -> bool {
         let item = item_stack.get_item();
         if item == &Item::BUCKET && !self.is_baby() {
-            item_stack.decrement_unless_creative(player.gamemode.load(), 1);
+            fill_bucket_stack(item_stack, player, &Item::MILK_BUCKET);
             let entity = self.get_entity();
             let world = entity.world.load();
             let sound = if self.is_screaming() {

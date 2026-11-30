@@ -20,6 +20,7 @@ pub mod fox;
 pub mod frog;
 pub mod glow_squid;
 pub mod goat;
+pub mod goat_goals;
 pub mod happy_ghast;
 pub mod horse;
 pub mod iron_golem;
