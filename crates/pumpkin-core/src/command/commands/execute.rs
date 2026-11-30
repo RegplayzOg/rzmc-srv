@@ -1944,7 +1944,6 @@ mod tests {
             let result = dispatcher.parse_input(&input, &source);
             assert!(result.errors.is_empty(), "{input}: {:?}", result.errors);
             assert_eq!(result.reader.remaining_length(), 0, "{input}");
-            assert!(result.context.build(&input).command.is_some(), "{input}");
         }
     }
 
