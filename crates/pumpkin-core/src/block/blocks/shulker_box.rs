@@ -11,7 +11,7 @@ use crate::block::{
     {BlockBehaviour, NormalUseArgs},
 };
 
-use crate::block::entities::shulker_box::ShulkerBoxBlockEntity;
+use crate::block::entities::shulker_box::{AnimationStatus, ShulkerBoxBlockEntity};
 use crate::world::World;
 use pumpkin_data::block_properties::ShulkerBoxProperties;
 use pumpkin_data::translation;
@@ -63,9 +63,17 @@ impl BlockBehaviour for ShulkerBoxBlock {
     }
 
     fn on_synced_block_event(&self, args: OnSyncedBlockEventArgs<'_>) -> bool {
-        // On the server, we don't need the Animation steps for now, because the client is responsible for that.
-        // TODO: Do not open the shulker box when it is currently closing
-        args.r#type == Self::OPEN_ANIMATION_EVENT_TYPE
+        if args.r#type != Self::OPEN_ANIMATION_EVENT_TYPE {
+            return false;
+        }
+        if let Some(block_entity) = args.world.get_block_entity(args.position)
+            && let Some(shulker_box) = block_entity
+                .as_any()
+                .downcast_ref::<ShulkerBoxBlockEntity>()
+        {
+            shulker_box.handle_open_event(args.data);
+        }
+        true
     }
 
     fn placed(&self, args: PlacedArgs<'_>) {
@@ -119,14 +127,15 @@ impl ShulkerBoxBlock {
     const LID_OPEN_PROGRESS: f64 = 0.5;
     const LID_OPEN_INSET: f64 = 1.0E-6;
 
-    /// Vanilla `ShulkerBoxBlock.canOpen`. Pumpkin has no server-side animation status;
-    /// a box with viewers is treated as open, and a closing box as closed.
+    /// Vanilla `ShulkerBoxBlock.canOpen`: only a fully closed lid needs room to open.
+    /// A box that still has viewers is open even before its animation event is processed.
     fn can_open(world: &World, position: &BlockPos) -> bool {
         if let Some(block_entity) = world.get_block_entity(position)
             && let Some(shulker_box) = block_entity
                 .as_any()
                 .downcast_ref::<ShulkerBoxBlockEntity>()
-            && shulker_box.viewers.current.load(Ordering::Relaxed) > 0
+            && (shulker_box.viewers.current.load(Ordering::Relaxed) > 0
+                || shulker_box.animation_status.load() != AnimationStatus::Closed)
         {
             return true;
         }
