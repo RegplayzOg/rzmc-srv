@@ -1118,6 +1118,7 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
     let builder = command("execute", DESCRIPTION)
         .requires(PERMISSION)
         .then(literal("run").redirect(Redirection::Root))
+        .then(super::execute_store::store_node())
         .then(
             literal("as").then(argument("targets", EntityArgumentType::Entities).fork(
                 Redirection::Root,
@@ -1786,6 +1787,59 @@ mod tests {
                 let result = dispatcher.parse_input(&input, &source);
                 assert!(!result.errors.is_empty(), "{input}");
             }
+        }
+    }
+
+    #[test]
+    fn store_targets_parse_with_chained_subcommands() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        let mut inputs = Vec::new();
+        for kind in ["result", "success"] {
+            inputs.push(format!("execute store {kind} score @s obj if entity @s"));
+            inputs.push(format!("execute store {kind} bossbar test:bar value if entity @s"));
+            inputs.push(format!("execute store {kind} bossbar test:bar max if entity @s"));
+            for store_type in ["byte", "short", "int", "long", "float", "double"] {
+                inputs.push(format!(
+                    "execute store {kind} storage test:data a.b {store_type} 0.5 if entity @s"
+                ));
+                inputs.push(format!(
+                    "execute store {kind} entity @s Health {store_type} 1 if entity @s"
+                ));
+                inputs.push(format!(
+                    "execute store {kind} block ~ ~ ~ Items[0] {store_type} 1 if entity @s"
+                ));
+            }
+        }
+        inputs.push(
+            "execute store result score @s a store success score @s b as @a run execute if entity @s"
+                .to_string(),
+        );
+        for input in inputs {
+            let result = dispatcher.parse_input(&input, &source);
+            assert!(result.errors.is_empty(), "{input}: {:?}", result.errors);
+            assert_eq!(result.reader.remaining_length(), 0, "{input}");
+            assert!(result.context.build(&input).command.is_some(), "{input}");
+        }
+    }
+
+    #[test]
+    fn store_rejects_unknown_types_and_missing_scale() {
+        let mut dispatcher = CommandDispatcher::new();
+        register(&mut dispatcher, &PermissionRegistry::default());
+        let source = Arc::new(CommandSource::dummy());
+        for input in [
+            "execute store result storage test:data a bool 1 if entity @s",
+            "execute store result storage test:data a int if entity @s",
+            "execute store result bossbar test:bar color if entity @s",
+            "execute store maybe score @s obj if entity @s",
+        ] {
+            let result = dispatcher.parse_input(input, &source);
+            assert!(
+                !result.errors.is_empty() || result.reader.remaining_length() != 0,
+                "{input}"
+            );
         }
     }
 }
