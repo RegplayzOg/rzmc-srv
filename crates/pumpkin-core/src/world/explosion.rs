@@ -947,7 +947,11 @@ impl<'a> Explosion<'a> {
                 let decay_drops = self.block_interaction == BlockInteraction::DestroyWithDecay;
                 let base_params = LootContextParameters {
                     explosion_radius: decay_drops.then_some(self.power),
-                    world_time: world.level_info.load().day_time as u64,
+                    world_time: world
+                        .level_time
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
+                        .time_of_day as u64,
                     is_raining: Some(world.is_raining()),
                     is_thundering: Some(world.is_thundering()),
                     // Vanilla `THIS_ENTITY` is the explosion's direct source.

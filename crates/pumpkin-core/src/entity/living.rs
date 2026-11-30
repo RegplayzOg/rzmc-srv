@@ -2994,7 +2994,11 @@ impl LivingEntity {
                 killer_entity: killer,
                 direct_killer_entity: source,
                 position: Some(self.entity.pos.load()),
-                world_time: world.level_info.load().day_time as u64,
+                world_time: world
+                    .level_time
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .time_of_day as u64,
                 damage_type: Some(damage_type),
                 tool,
                 is_raining: Some(is_raining),
