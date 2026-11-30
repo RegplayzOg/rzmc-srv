@@ -7,7 +7,10 @@ use crate::block::{
     GetRedstonePowerArgs, GetStateForNeighborUpdateArgs, OnPlaceArgs, OnScheduledTickArgs,
     OnStateReplacedArgs, PathComputationType, PlacedArgs,
 };
+use crate::entity::EntityBase;
 use crate::world::World;
+use crate::world::game_event::GameEventContext;
+use crate::world::vibration::{VibrationInfo, redstone_strength_for_distance, vibration_frequency};
 use pumpkin_data::block_properties::{
     CalibratedSculkSensorLikeProperties, HorizontalFacing, SculkSensorLikeProperties,
     SculkSensorPhase,
@@ -17,6 +20,7 @@ use pumpkin_data::game_event::GameEvent;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::{Block, BlockDirection, BlockId, BlockState, BlockStateId};
 use pumpkin_util::math::position::BlockPos;
+use pumpkin_util::math::vector3::Vector3;
 use pumpkin_world::tick::TickPriority;
 use pumpkin_world::world::BlockFlags;
 
@@ -71,7 +75,63 @@ fn get_calibrated_sculk_sensor_input_strength(
 }
 
 impl SculkSensorBlock {
-    pub fn trigger(world: &Arc<World>, pos: &BlockPos, block: &Block, power: u8) {
+    pub const LISTENER_RANGE: i32 = 8;
+    pub const CALIBRATED_LISTENER_RANGE: i32 = 16;
+
+    #[must_use]
+    pub fn can_receive_vibration(
+        world: &World,
+        pos: &BlockPos,
+        event: GameEvent,
+        source_position: Vector3<f64>,
+    ) -> bool {
+        let (block, state) = world.get_block_and_state(pos);
+        if sculk_sensor_phase(block, state.id) != SculkSensorPhase::Inactive {
+            return false;
+        }
+        if BlockPos::floored_v(source_position) == *pos
+            && matches!(event, GameEvent::BlockDestroy | GameEvent::BlockPlace)
+        {
+            return false;
+        }
+        if block.id == BlockId::CALIBRATED_SCULK_SENSOR {
+            let props = CalibratedSculkSensorLikeProperties::from_state_id(state.id);
+            let input = get_calibrated_sculk_sensor_input_strength(world, pos, props.facing);
+            if input > 0 && input != vibration_frequency(event) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub fn on_receive_vibration(world: &Arc<World>, pos: &BlockPos, info: &VibrationInfo) {
+        let block = world.get_block(pos);
+        let range = if block.id == BlockId::CALIBRATED_SCULK_SENSOR {
+            Self::CALIBRATED_LISTENER_RANGE
+        } else if block.id == BlockId::SCULK_SENSOR {
+            Self::LISTENER_RANGE
+        } else {
+            return;
+        };
+        let source = info.source.and_then(|uuid| world.get_entity_by_uuid(uuid));
+        Self::trigger(
+            world,
+            pos,
+            block,
+            redstone_strength_for_distance(info.distance, range),
+            vibration_frequency(info.event),
+            source.as_deref(),
+        );
+    }
+
+    pub fn trigger(
+        world: &Arc<World>,
+        pos: &BlockPos,
+        block: &Block,
+        power: u8,
+        frequency: u8,
+        source: Option<&dyn EntityBase>,
+    ) {
         if block.id == BlockId::SCULK_SENSOR {
             let state = world.get_block_state(pos);
             let mut props = SculkSensorLikeProperties::from_state_id(state.id);
@@ -82,7 +142,7 @@ impl SculkSensorBlock {
                     *sensor_be
                         .last_vibration_frequency
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = power as i32;
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = i32::from(frequency);
                 }
 
                 props.sculk_sensor_phase = SculkSensorPhase::Active;
@@ -96,9 +156,12 @@ impl SculkSensorBlock {
                         *pos,
                     );
                 }
-                world.emit_game_event(
+                world.emit_game_event_with_context(
                     GameEvent::SculkSensorTendrilsClicking.name(),
                     pos.to_centered_f64(),
+                    &GameEventContext {
+                        source_entity: source,
+                    },
                 );
                 world.schedule_block_tick(block, *pos, 30, TickPriority::Normal);
             }
@@ -109,7 +172,7 @@ impl SculkSensorBlock {
                 let calibrated_freq =
                     get_calibrated_sculk_sensor_input_strength(world, pos, props.facing);
 
-                if calibrated_freq > 0 && calibrated_freq != power {
+                if calibrated_freq > 0 && calibrated_freq != frequency {
                     return;
                 }
 
@@ -121,7 +184,7 @@ impl SculkSensorBlock {
                     *cal_be
                         .last_vibration_frequency
                         .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = power as i32;
+                        .unwrap_or_else(std::sync::PoisonError::into_inner) = i32::from(frequency);
                 }
 
                 props.sculk_sensor_phase = SculkSensorPhase::Active;
@@ -135,9 +198,12 @@ impl SculkSensorBlock {
                         *pos,
                     );
                 }
-                world.emit_game_event(
+                world.emit_game_event_with_context(
                     GameEvent::SculkSensorTendrilsClicking.name(),
                     pos.to_centered_f64(),
+                    &GameEventContext {
+                        source_entity: source,
+                    },
                 );
                 // Vanilla CalibratedSculkSensorBlock.getActiveTicks() is 10 ticks (vs 30 for normal).
                 world.schedule_block_tick(block, *pos, 10, TickPriority::Normal);
