@@ -1156,9 +1156,9 @@ fn count_function(context: &CommandContext) -> Result<Option<i32>, CommandSyntax
     let server = context.server();
     match server
         .datapack_manager
-        .execute_function(server, &context.source, name)
+        .execute_function_with_result(server, &context.source, name)
     {
-        Ok(executed) => Ok(Some(i32::try_from(executed).unwrap_or(i32::MAX))),
+        Ok(run) => Ok((run.returned && run.result != 0).then_some(run.result)),
         Err(FunctionRunError::ChainLimitExceeded) => Err(
             crate::command::commands::function::ERROR_CHAIN_LIMIT_EXCEEDED
                 .create_without_context(),

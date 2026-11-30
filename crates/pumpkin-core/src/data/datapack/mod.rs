@@ -15,7 +15,7 @@ pub mod tag_loader;
 pub mod test_loader;
 pub mod trade_loader;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -36,7 +36,7 @@ use pumpkin_nbt::{NbtCompound, nbt_compress::read_gzip_compound_tag};
 use pumpkin_protocol::codec::recipe::DynamicRecipe;
 use pumpkin_util::loot_table::DynamicLootTable;
 
-use crate::command::context::command_source::CommandSource;
+use crate::command::context::command_source::{CommandSource, ReturnValue};
 use crate::server::Server;
 use crate::server::recipe::RecipeManager;
 use crate::world::loot::LootTableHandle;
@@ -131,6 +131,33 @@ thread_local! {
     static FUNCTION_CHAIN_HIT_DEPTH_LIMIT: Cell<bool> = const { Cell::new(false) };
     /// Command budget tripped somewhere in the chain; tells every level to stop.
     static FUNCTION_CHAIN_HIT_COMMAND_LIMIT: Cell<bool> = const { Cell::new(false) };
+    static FUNCTION_RETURNS: RefCell<Vec<Option<ReturnValue>>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FunctionRun {
+    pub executed: usize,
+    pub result: i32,
+    pub returned: bool,
+}
+
+pub fn record_function_return(value: ReturnValue) -> bool {
+    FUNCTION_RETURNS.with(|returns| {
+        let mut returns = returns.borrow_mut();
+        match returns.last_mut() {
+            Some(slot) => {
+                if slot.is_none() {
+                    *slot = Some(value);
+                }
+                true
+            }
+            None => false,
+        }
+    })
+}
+
+fn function_has_returned() -> bool {
+    FUNCTION_RETURNS.with(|returns| returns.borrow().last().is_some_and(Option::is_some))
 }
 
 /// Why a function could not be executed.
@@ -1365,11 +1392,21 @@ impl DatapackManager {
         source: &CommandSource,
         name: &str,
     ) -> Result<usize, FunctionRunError> {
+        self.execute_function_with_result(server, source, name)
+            .map(|run| run.executed)
+    }
+
+    pub fn execute_function_with_result(
+        &self,
+        server: &Arc<Server>,
+        source: &CommandSource,
+        name: &str,
+    ) -> Result<FunctionRun, FunctionRunError> {
         let Ok(_guard) = FunctionChainGuard::enter() else {
             return Err(FunctionRunError::ChainLimitExceeded);
         };
 
-        self.visit_function_lines(name, |line| {
+        self.run_function_lines(name, |line| {
             server
                 .command_dispatcher
                 .load()
@@ -1377,11 +1414,20 @@ impl DatapackManager {
         })
     }
 
+    #[cfg(test)]
     fn visit_function_lines(
         &self,
         name: &str,
-        mut visit: impl FnMut(&str),
+        visit: impl FnMut(&str),
     ) -> Result<usize, FunctionRunError> {
+        self.run_function_lines(name, visit).map(|run| run.executed)
+    }
+
+    fn run_function_lines(
+        &self,
+        name: &str,
+        mut visit: impl FnMut(&str),
+    ) -> Result<FunctionRun, FunctionRunError> {
         let (functions_to_run, is_tag) = if let Some(tag_name) = name.strip_prefix('#') {
             let tags = self
                 .function_tags
@@ -1417,27 +1463,52 @@ impl DatapackManager {
             functions
         };
 
-        let mut total_executed = 0;
+        let mut run = FunctionRun {
+            executed: 0,
+            result: 0,
+            returned: false,
+        };
         for lines in functions {
             if let Some(error) = Self::boundary_limit() {
                 return Err(error);
             }
-            for line in lines.iter() {
-                if let Some(error) = Self::boundary_limit() {
-                    return Err(error);
-                }
-                if !FunctionChainGuard::count_command() {
-                    return Err(FunctionRunError::CommandChainLimitExceeded);
-                }
-                visit(line);
-                total_executed += 1;
-                if let Some(error) = Self::boundary_limit() {
-                    return Err(error);
-                }
+            FUNCTION_RETURNS.with(|returns| returns.borrow_mut().push(None));
+            let outcome = Self::run_lines(&lines, &mut visit, &mut run);
+            let returned = FUNCTION_RETURNS
+                .with(|returns| returns.borrow_mut().pop())
+                .flatten();
+            outcome?;
+            if let Some(ReturnValue::Success(value)) = returned {
+                run.result = run.result.saturating_add(value);
+                run.returned = true;
             }
         }
 
-        Ok(total_executed)
+        Ok(run)
+    }
+
+    fn run_lines(
+        lines: &[String],
+        visit: &mut impl FnMut(&str),
+        run: &mut FunctionRun,
+    ) -> Result<(), FunctionRunError> {
+        for line in lines {
+            if let Some(error) = Self::boundary_limit() {
+                return Err(error);
+            }
+            if !FunctionChainGuard::count_command() {
+                return Err(FunctionRunError::CommandChainLimitExceeded);
+            }
+            visit(line);
+            run.executed += 1;
+            if let Some(error) = Self::boundary_limit() {
+                return Err(error);
+            }
+            if function_has_returned() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn boundary_limit() -> Option<FunctionRunError> {
@@ -2789,7 +2860,7 @@ fn load_recipes_from_dir(
 mod tests {
     use super::{
         DatapackManager, FunctionChainGuard, FunctionRunError, MAX_FUNCTION_CHAIN_COMMANDS,
-        MAX_FUNCTION_CHAIN_DEPTH, enable_legacy_pack_features,
+        MAX_FUNCTION_CHAIN_DEPTH, ReturnValue, enable_legacy_pack_features, record_function_return,
     };
 
     #[test]
@@ -2855,6 +2926,92 @@ mod tests {
             assert_eq!(error, FunctionRunError::CommandChainLimitExceeded);
             assert_eq!(visited, MAX_FUNCTION_CHAIN_COMMANDS);
         };
+    }
+
+    fn manager_with(functions: &[(&str, &[&str])]) -> DatapackManager {
+        let manager = DatapackManager::new();
+        {
+            let mut map = manager
+                .functions
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            for (name, lines) in functions {
+                let lines: Vec<String> = lines.iter().map(|line| (*line).to_string()).collect();
+                map.insert((*name).to_string(), lines.into());
+            }
+        }
+        manager
+    }
+
+    fn fake_dispatch(manager: &DatapackManager, line: &str) {
+        if let Some(value) = line.strip_prefix("return ") {
+            if value == "fail" {
+                record_function_return(ReturnValue::Failure);
+            } else {
+                record_function_return(ReturnValue::Success(value.parse().expect("number")));
+            }
+        } else if let Some(name) = line.strip_prefix("function ") {
+            manager
+                .run_function_lines(name, |inner| fake_dispatch(manager, inner))
+                .expect("nested function");
+        }
+    }
+
+    #[test]
+    fn return_stops_function_and_reports_value() {
+        let manager = manager_with(&[
+            ("test:early", &["say a", "return 7", "say never"]),
+            ("test:plain", &["say a", "say b"]),
+            ("test:failing", &["return fail", "say never"]),
+        ]);
+        let _guard = FunctionChainGuard::enter().expect("chain");
+        let early = manager
+            .run_function_lines("test:early", |line| fake_dispatch(&manager, line))
+            .expect("run");
+        assert_eq!(early.executed, 2);
+        assert_eq!(early.result, 7);
+        assert!(early.returned);
+
+        let plain = manager
+            .run_function_lines("test:plain", |line| fake_dispatch(&manager, line))
+            .expect("run");
+        assert_eq!(plain.executed, 2);
+        assert_eq!(plain.result, 0);
+        assert!(!plain.returned);
+
+        let failing = manager
+            .run_function_lines("test:failing", |line| fake_dispatch(&manager, line))
+            .expect("run");
+        assert_eq!(failing.executed, 1);
+        assert_eq!(failing.result, 0);
+        assert!(!failing.returned);
+    }
+
+    #[test]
+    fn return_only_ends_the_innermost_function() {
+        let manager = manager_with(&[
+            ("test:outer", &["function test:inner", "return 9"]),
+            ("test:inner", &["return 3", "say never"]),
+            ("test:outer_no_return", &["function test:inner", "say after"]),
+        ]);
+        let _guard = FunctionChainGuard::enter().expect("chain");
+        let outer = manager
+            .run_function_lines("test:outer", |line| fake_dispatch(&manager, line))
+            .expect("run");
+        assert_eq!(outer.executed, 2);
+        assert_eq!(outer.result, 9);
+
+        let carried = manager
+            .run_function_lines("test:outer_no_return", |line| fake_dispatch(&manager, line))
+            .expect("run");
+        assert_eq!(carried.executed, 2);
+        assert_eq!(carried.result, 0);
+        assert!(!carried.returned);
+    }
+
+    #[test]
+    fn return_outside_a_function_is_not_recorded() {
+        assert!(!record_function_return(ReturnValue::Success(1)));
     }
 
     #[test]
