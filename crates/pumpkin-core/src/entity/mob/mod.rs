@@ -3496,9 +3496,11 @@ pub trait PathAwareEntity: Mob + Send + Sync {
         !self.get_mob_entity().steered().navigator().is_idle()
     }
 
-    // TODO: implement
     fn is_panicking(&self) -> bool {
-        false
+        let mob = self.get_mob_entity();
+        mob.goals_selector.is_running::<EscapeDangerGoal>()
+            || mob
+                .brain_has_memory_value(crate::entity::ai::brain::memory::types::IS_PANICKING.id())
     }
 }
 
