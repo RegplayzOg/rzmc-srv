@@ -165,9 +165,25 @@ enum RawPoolElement {
         alias = "feature_pool_element"
     )]
     Feature {
-        feature: String,
+        feature: RawFeatureRef,
         projection: RawProjection,
     },
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawFeatureRef {
+    Named(String),
+    Inline { feature: serde_json::Value },
+}
+
+impl RawFeatureRef {
+    fn name(&self) -> Option<&str> {
+        match self {
+            Self::Named(name) => Some(name),
+            Self::Inline { feature } => feature.as_str(),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -247,9 +263,12 @@ impl RawPoolElement {
                 feature,
                 projection,
             } => {
-                let feature = feature.strip_prefix("minecraft:").unwrap_or(&feature);
-                pumpkin_data::placed_feature::PlacedFeature::from_name(feature)
-                    .map(|feature| (PoolElementKind::Feature(feature), projection.into()))
+                let kind = feature
+                    .name()
+                    .map(|name| name.strip_prefix("minecraft:").unwrap_or(name))
+                    .and_then(pumpkin_data::placed_feature::PlacedFeature::from_name)
+                    .map_or(PoolElementKind::Empty, PoolElementKind::Feature);
+                Some((kind, projection.into()))
             }
         }
     }
