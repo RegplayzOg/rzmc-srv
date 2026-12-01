@@ -292,6 +292,10 @@ impl EntitySelectorOption {
                     parser.reader.set_cursor(start);
                     return Err(self.inapplicable_error(parser.reader));
                 }
+                let is_tag = parser.reader.peek() == Some('#');
+                if is_tag {
+                    parser.reader.skip();
+                }
                 let type_start = parser.reader.cursor();
                 while let Some(c) = parser.reader.peek()
                     && Identifier::is_valid_char(c)
@@ -299,6 +303,23 @@ impl EntitySelectorOption {
                     parser.reader.skip();
                 }
                 let string = parser.reader.string()[type_start..parser.reader.cursor()].to_string();
+
+                if is_tag {
+                    return match Identifier::parse(&string) {
+                        Ok(identifier) => {
+                            parser.add_predicate(EntitySelectorPredicate::EntityTypeTag(
+                                identifier.to_string(),
+                                invert,
+                            ));
+                            Ok(())
+                        }
+                        Err(_) => {
+                            parser.reader.set_cursor(start);
+                            Err(TYPE_INVALID_ERROR_TYPE
+                                .create(parser.reader, TextComponent::text(string)))
+                        }
+                    };
+                }
 
                 let entity_type = Identifier::parse(&string)
                     .ok()

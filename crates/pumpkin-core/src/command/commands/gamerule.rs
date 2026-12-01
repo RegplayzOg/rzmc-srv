@@ -89,6 +89,18 @@ impl CommandExecutor for SetBoolExecutor {
 
         context.server().level_info.store(Arc::new(new_info));
 
+        if self.0 == GameRule::AdvanceTime {
+            let server = context.server();
+            for world in server.worlds.load().iter() {
+                let level_time = world
+                    .level_time
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .clone();
+                level_time.send_time(world);
+            }
+        }
+
         if self.0 == GameRule::SpectatorsGenerateChunks {
             let server = context.server();
             for world in server.worlds.load().iter() {

@@ -17,7 +17,7 @@ use crate::generation::structure::structures::jigsaw::{JigsawBlock, JigsawJointT
 /// Errors that can occur when loading or saving a structure template.
 #[derive(Debug, Error)]
 pub enum TemplateError {
-    #[error("Failed to decompress NBT: {0}")]
+    #[error("Failed to read NBT: {0}")]
     NbtError(#[from] pumpkin_nbt::Error),
 
     #[error("Missing required field: {0}")]

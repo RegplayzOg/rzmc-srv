@@ -381,6 +381,8 @@ pub enum EntitySelectorPredicate {
     Distance(DoubleBounds, Vector3<f64>),
     /// A predicate to check the entity type. This check can also be inverted.
     EntityType(&'static EntityType, bool),
+    /// A predicate to check whether the entity type is in an entity type tag. This check can also be inverted.
+    EntityTypeTag(String, bool),
     /// A predicate to check the entity's name (custom or profile name).
     Name(String, bool),
     /// A predicate to check the entity's scoreboard tags.
@@ -460,6 +462,33 @@ fn matches_nbt_compound(expected: &NbtCompound, actual: &NbtCompound) -> bool {
 }
 
 #[allow(clippy::option_if_let_else)]
+fn entity_type_in_tag(
+    entity_type: &'static EntityType,
+    tag: &str,
+    server: Option<&crate::server::Server>,
+    depth: u8,
+) -> bool {
+    use pumpkin_data::tag::Taggable;
+
+    if entity_type.is_tagged_with(tag).unwrap_or(false) {
+        return true;
+    }
+    let Some(server) = server else {
+        return false;
+    };
+    let Some(values) = server.datapack_manager.get_tag_entries("entity_type", tag) else {
+        return false;
+    };
+    let full_name = format!("minecraft:{}", entity_type.resource_name);
+    values.iter().any(|value| {
+        if let Some(nested) = value.strip_prefix('#') {
+            depth < 8 && entity_type_in_tag(entity_type, nested, Some(server), depth + 1)
+        } else {
+            *value == full_name
+        }
+    })
+}
+
 fn entity_actual_name(entity: &dyn EntityBase) -> String {
     if let Some(player) = entity.get_player() {
         player.gameprofile.name.clone()
@@ -507,6 +536,11 @@ impl EntitySelectorPredicate {
             Self::EntityType(expected_type, invert) => {
                 let actual_type = entity.get_entity().entity_type;
                 (actual_type.id == expected_type.id) ^ invert
+            }
+            Self::EntityTypeTag(tag, invert) => {
+                let entity_type = entity.get_entity().entity_type;
+                let world = entity.get_entity().world.load();
+                entity_type_in_tag(entity_type, tag, world.server.upgrade().as_deref(), 0) ^ invert
             }
             Self::Name(expected_name, invert) => {
                 let actual_name = entity_actual_name(entity);

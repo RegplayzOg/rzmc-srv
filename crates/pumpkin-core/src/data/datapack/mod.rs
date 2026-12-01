@@ -245,6 +245,82 @@ impl Default for DatapackManager {
     }
 }
 
+fn macro_value_text(tag: &NbtTag) -> String {
+    match tag {
+        NbtTag::String(value) => value.to_string(),
+        NbtTag::Byte(value) => value.to_string(),
+        NbtTag::Short(value) => value.to_string(),
+        NbtTag::Int(value) => value.to_string(),
+        NbtTag::Long(value) => value.to_string(),
+        NbtTag::Float(value) => value.to_string(),
+        NbtTag::Double(value) => value.to_string(),
+        NbtTag::List(values) => {
+            let items: Vec<String> = values.iter().map(macro_snbt).collect();
+            format!("[{}]", items.join(","))
+        }
+        NbtTag::Compound(compound) => {
+            let items: Vec<String> = compound
+                .child_tags
+                .iter()
+                .map(|(key, value)| format!("{key}:{}", macro_snbt(value)))
+                .collect();
+            format!("{{{}}}", items.join(","))
+        }
+        NbtTag::ByteArray(values) => format!(
+            "[B;{}]",
+            values
+                .iter()
+                .map(|value| format!("{value}b"))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        NbtTag::IntArray(values) => format!(
+            "[I;{}]",
+            values
+                .iter()
+                .map(ToString::to_string)
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        NbtTag::LongArray(values) => format!(
+            "[L;{}]",
+            values
+                .iter()
+                .map(|value| format!("{value}L"))
+                .collect::<Vec<_>>()
+                .join(",")
+        ),
+        NbtTag::End => String::new(),
+    }
+}
+
+fn macro_snbt(tag: &NbtTag) -> String {
+    match tag {
+        NbtTag::String(value) => format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\"")),
+        NbtTag::Byte(value) => format!("{value}b"),
+        NbtTag::Short(value) => format!("{value}s"),
+        NbtTag::Long(value) => format!("{value}L"),
+        NbtTag::Float(value) => format!("{value}f"),
+        NbtTag::Double(value) => format!("{value}d"),
+        other => macro_value_text(other),
+    }
+}
+
+fn expand_macro_line(template: &str, arguments: &NbtCompound) -> Option<String> {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while let Some(start) = rest.find("$(") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        let end = after.find(')')?;
+        let value = arguments.get(&after[..end])?;
+        out.push_str(&macro_value_text(value));
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    Some(out)
+}
+
 impl DatapackManager {
     #[must_use]
     pub fn new() -> Self {
@@ -1402,11 +1478,21 @@ impl DatapackManager {
         source: &CommandSource,
         name: &str,
     ) -> Result<FunctionRun, FunctionRunError> {
+        self.execute_function_with_arguments(server, source, name, None)
+    }
+
+    pub fn execute_function_with_arguments(
+        &self,
+        server: &Arc<Server>,
+        source: &CommandSource,
+        name: &str,
+        arguments: Option<&NbtCompound>,
+    ) -> Result<FunctionRun, FunctionRunError> {
         let Ok(_guard) = FunctionChainGuard::enter() else {
             return Err(FunctionRunError::ChainLimitExceeded);
         };
 
-        self.run_function_lines(name, |line| {
+        self.run_function_lines_with(name, arguments, |line| {
             server
                 .command_dispatcher
                 .load()
@@ -1426,6 +1512,15 @@ impl DatapackManager {
     fn run_function_lines(
         &self,
         name: &str,
+        visit: impl FnMut(&str),
+    ) -> Result<FunctionRun, FunctionRunError> {
+        self.run_function_lines_with(name, None, visit)
+    }
+
+    fn run_function_lines_with(
+        &self,
+        name: &str,
+        arguments: Option<&NbtCompound>,
         mut visit: impl FnMut(&str),
     ) -> Result<FunctionRun, FunctionRunError> {
         let (functions_to_run, is_tag) = if let Some(tag_name) = name.strip_prefix('#') {
@@ -1473,7 +1568,7 @@ impl DatapackManager {
                 return Err(error);
             }
             FUNCTION_RETURNS.with(|returns| returns.borrow_mut().push(None));
-            let outcome = Self::run_lines(&lines, &mut visit, &mut run);
+            let outcome = Self::run_lines(&lines, arguments, &mut visit, &mut run);
             let returned = FUNCTION_RETURNS
                 .with(|returns| returns.borrow_mut().pop())
                 .flatten();
@@ -1489,6 +1584,7 @@ impl DatapackManager {
 
     fn run_lines(
         lines: &[String],
+        arguments: Option<&NbtCompound>,
         visit: &mut impl FnMut(&str),
         run: &mut FunctionRun,
     ) -> Result<(), FunctionRunError> {
@@ -1496,6 +1592,21 @@ impl DatapackManager {
             if let Some(error) = Self::boundary_limit() {
                 return Err(error);
             }
+            let expanded;
+            let line = if let Some(template) = line.strip_prefix('$') {
+                let Some(arguments) = arguments else {
+                    warn!("Function macro line skipped, the function was run without arguments");
+                    continue;
+                };
+                let Some(command) = expand_macro_line(template, arguments) else {
+                    warn!("Function macro line skipped, a placeholder has no matching argument");
+                    continue;
+                };
+                expanded = command;
+                &expanded
+            } else {
+                line
+            };
             if !FunctionChainGuard::count_command() {
                 return Err(FunctionRunError::CommandChainLimitExceeded);
             }
