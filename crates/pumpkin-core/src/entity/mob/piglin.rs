@@ -32,12 +32,13 @@ use crate::entity::{
         active_target::ActiveTargetGoal, go_to_wanted_item::GoToWantedItemGoal,
         look_around::RandomLookAroundGoal, look_at_entity::LookAtEntityGoal,
         melee_attack::MeleeAttackGoal, open_door::OpenDoorGoal,
-        ranged_crossbow_attack::RangedCrossbowAttackGoal, piglin_baby_flee::PiglinBabyFleeGoal, revenge::RevengeGoal, swim::SwimGoal,
-        wander_around::WanderAroundGoal,
+        piglin_baby_flee::PiglinBabyFleeGoal, ranged_crossbow_attack::RangedCrossbowAttackGoal,
+        revenge::RevengeGoal, swim::SwimGoal, wander_around::WanderAroundGoal,
     },
     mob::{
         Mob, MobEntity, crossbow_attack_mob::CrossbowAttackMob, equipment::RegionalDifficulty,
         piglin_ai::PiglinAi,
+        spawn::{EntitySpawnReason, SpawnGroupData},
     },
 };
 use crate::world::World;
@@ -972,6 +973,21 @@ impl Mob for PiglinEntity {
 
     fn mob_metadata(&self) -> Option<MobMetadata> {
         self.is_baby().then(|| MobMetadata::new().baby(true))
+    }
+
+    fn finalize_spawn(
+        &self,
+        world: &Arc<World>,
+        reason: EntitySpawnReason,
+        group_data: Option<SpawnGroupData>,
+    ) -> Option<SpawnGroupData> {
+        if reason != EntitySpawnReason::Structure && rand::random::<f32>() < 0.2 {
+            self.set_baby(true);
+        }
+        let difficulty =
+            RegionalDifficulty::at(world, self.mob_entity.living_entity.entity.pos.load());
+        self.populate_default_equipment_slots(world, &difficulty);
+        self.default_finalize_spawn(world, group_data)
     }
 
     fn spawn_as_baby(&self) -> bool {
