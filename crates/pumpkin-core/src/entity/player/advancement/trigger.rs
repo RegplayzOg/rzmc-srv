@@ -63,6 +63,7 @@ pub enum AdvancementTrigger {
     },
     TameAnimal {
         entity_type: String,
+        components: Vec<(String, String)>,
     },
     FilledBucket {
         item_id: String,
@@ -533,9 +534,15 @@ impl Player {
                 });
             }
 
-            AdvancementTrigger::TameAnimal { entity_type } => {
+            AdvancementTrigger::TameAnimal {
+                entity_type,
+                components,
+            } => {
                 self.trigger_criterion_event("minecraft:tame_animal", |cond| match cond {
-                    CriterionConditions::TameAnimal(pred) => pred.matches(&entity_type, None, None),
+                    CriterionConditions::TameAnimal(pred) => {
+                        pred.matches(&entity_type, None, None)
+                            && pred.matches_components(&components)
+                    }
                     CriterionConditions::Custom { .. } => true,
                     _ => false,
                 });

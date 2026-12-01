@@ -157,10 +157,22 @@ pub trait TamableAnimal: Animal {
         let mob_entity = self.get_mob_entity();
         let entity = &mob_entity.living_entity.entity;
         let world = entity.world.load();
+        let mut nbt = pumpkin_nbt::compound::NbtCompound::new();
+        self.mob_write_nbt(&mut nbt);
+        let components = nbt
+            .get_string("variant")
+            .map(|variant| {
+                vec![(
+                    format!("minecraft:{}/variant", entity.entity_type.resource_name),
+                    variant.to_string(),
+                )]
+            })
+            .unwrap_or_default();
         if let Some(player) = world.get_player_by_uuid(player_id) {
             player.trigger_advancement(
                 crate::entity::player::advancement::trigger::AdvancementTrigger::TameAnimal {
                     entity_type: format!("minecraft:{}", entity.entity_type.resource_name),
+                    components,
                 },
             );
         }

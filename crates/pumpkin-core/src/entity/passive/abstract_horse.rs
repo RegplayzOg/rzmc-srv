@@ -610,6 +610,7 @@ pub trait AbstractHorse: Animal + AgeableMob {
         let entity = self.get_entity();
         player.trigger_advancement(AdvancementTrigger::TameAnimal {
             entity_type: format!("minecraft:{}", entity.entity_type.resource_name),
+            components: Vec::new(),
         });
         entity.world.load().send_entity_status(
             entity,
