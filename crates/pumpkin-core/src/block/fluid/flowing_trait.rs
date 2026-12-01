@@ -100,8 +100,9 @@ pub trait FlowingFluid: Send + Sync {
         else {
             return;
         };
-        let is_source =
-            current_fluid_state.level == Level::L8 && current_fluid_state.falling != Falling::True;
+        let is_source = block == &Block::BUBBLE_COLUMN
+            || (current_fluid_state.level == Level::L8
+                && current_fluid_state.falling != Falling::True);
         let state_for_spreading: FlowingFluidProperties;
 
         // Update state if non-source
@@ -132,8 +133,11 @@ pub trait FlowingFluid: Send + Sync {
                 return; // Don't spread if fluid is gone
             }
         } else {
-            // Sources use their current state
-            state_for_spreading = current_fluid_state;
+            state_for_spreading = if block == &Block::BUBBLE_COLUMN {
+                self.get_flowing(Level::L8, false)
+            } else {
+                current_fluid_state
+            };
         }
 
         // Then, spread using the appropriate state
