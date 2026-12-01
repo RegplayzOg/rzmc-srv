@@ -103,10 +103,48 @@ impl From<VillagerTradeSet> for DynamicVillagerTradeSet {
     }
 }
 
+fn resolve_number_provider(value: &Value) -> Option<f32> {
+    match value {
+        Value::Number(n) => n.as_f64().map(|v| v as f32),
+        Value::Object(map) => {
+            let kind = map.get("type").and_then(Value::as_str).unwrap_or("uniform");
+            let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
+            match kind {
+                "constant" => resolve_number_provider(map.get("value")?),
+                "uniform" => {
+                    let min = resolve_number_provider(map.get("min")?)?;
+                    let max = resolve_number_provider(map.get("max")?)?;
+                    Some((min + max) / 2.0)
+                }
+                "binomial" => {
+                    let n = resolve_number_provider(map.get("n")?)?;
+                    let p = resolve_number_provider(map.get("p")?)?;
+                    Some(n * p)
+                }
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn deserialize_number_provider<'de, D>(deserializer: D) -> Result<Option<f32>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<Value>::deserialize(deserializer)?;
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => resolve_number_provider(&value)
+            .map(Some)
+            .ok_or_else(|| serde::de::Error::custom("unsupported number provider")),
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct TradeItemDefinition {
     pub id: String,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_number_provider")]
     pub count: Option<f32>,
 }
 
@@ -128,11 +166,11 @@ pub struct VillagerTradeDefinition {
     #[serde(alias = "wants_b", default)]
     pub additional_wants: Option<TradeItemDefinition>,
     pub gives: TradeItemDefinition,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_number_provider")]
     pub max_uses: Option<f32>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_number_provider")]
     pub xp: Option<f32>,
-    #[serde(alias = "price_multiplier", default)]
+    #[serde(alias = "price_multiplier", default, deserialize_with = "deserialize_number_provider")]
     pub reputation_discount: Option<f32>,
     #[serde(
         default,
@@ -621,6 +659,20 @@ fn load_trade_tags_recursive<S: std::hash::BuildHasher>(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn trade_definition_accepts_number_providers() {
+        let def: VillagerTradeDefinition = serde_json::from_value(serde_json::json!({
+            "wants": {"id": "minecraft:emerald", "count": {"type": "minecraft:uniform", "min": 2, "max": 4}},
+            "gives": {"id": "minecraft:bread", "count": 1},
+            "max_uses": {"type": "minecraft:constant", "value": 12},
+            "xp": 1,
+            "reputation_discount": 0.05
+        }))
+        .unwrap();
+        assert_eq!(def.wants.count, Some(3.0));
+        assert_eq!(def.max_uses, Some(12.0));
+    }
+
     use super::*;
 
     #[test]
