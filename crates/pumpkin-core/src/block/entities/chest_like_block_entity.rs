@@ -156,6 +156,16 @@ macro_rules! impl_block_entity_for_chest {
                 }
             }
 
+            fn on_block_replaced(
+                self: Arc<Self>,
+                world: &Arc<$crate::world::World>,
+                position: &pumpkin_util::math::position::BlockPos,
+            ) {
+                let entity: Arc<dyn $crate::block::entities::BlockEntity> = self.clone();
+                $crate::block::blocks::chests::unpack_loot_table(world, &entity, None);
+                world.scatter_inventory(position, &(self as Arc<dyn pumpkin_inventory::Inventory>));
+            }
+
             fn loot_table_key(&self) -> Option<String> {
                 self.loot_table
                     .lock()
