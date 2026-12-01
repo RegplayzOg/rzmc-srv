@@ -666,6 +666,7 @@ pub struct EntityPredicate {
     pub looking_at: Option<TagOrIdMatcher>,
     pub feet_item: Option<TagOrIdMatcher>,
     pub safe_armor_disallowed: Option<bool>,
+    pub components: Vec<(String, String)>,
     /// The terms of a condition list, all of which must match as well.
     pub all_of: Vec<Self>,
     /// The terms of an `any_of` condition, at least one of which must match as well.
@@ -673,6 +674,21 @@ pub struct EntityPredicate {
 }
 
 impl EntityPredicate {
+    #[must_use]
+    pub fn matches_components(&self, actual: &[(String, String)]) -> bool {
+        self.components
+            .iter()
+            .all(|required| actual.contains(required))
+            && self
+                .all_of
+                .iter()
+                .all(|term| term.matches_components(actual))
+            && self
+                .any_of
+                .as_ref()
+                .is_none_or(|terms| terms.iter().any(|term| term.matches_components(actual)))
+    }
+
     #[must_use]
     pub fn matches(&self, entity_type: &str, distance: Option<f64>, is_baby: Option<bool>) -> bool {
         if !self
@@ -950,6 +966,18 @@ impl EntityPredicate {
             .and_then(|f| f.get("items"))
             .and_then(TagOrIdMatcher::from_value);
 
+        let components = map
+            .get("minecraft:components")
+            .or_else(|| map.get("components"))
+            .and_then(Value::as_object)
+            .map(|components| {
+                components
+                    .iter()
+                    .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_string())))
+                    .collect()
+            })
+            .unwrap_or_default();
+
         let val_str = val.to_string();
         let safe_armor_disallowed = (val_str.contains("piglin_safe_armor")
             && (val_str.contains("inverted") || val_str.contains("minecraft:inverted")))
@@ -966,6 +994,7 @@ impl EntityPredicate {
             looking_at,
             feet_item,
             safe_armor_disallowed,
+            components,
             all_of: Vec::new(),
             any_of: None,
         }
@@ -2001,6 +2030,7 @@ fn from_entity_condition(e: &pumpkin_data::advancement_data::EntityCondition) ->
         looking_at,
         feet_item,
         safe_armor_disallowed: e.safe_armor_disallowed,
+        components: Vec::new(),
         all_of: Vec::new(),
         any_of: None,
     }

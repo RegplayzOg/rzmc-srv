@@ -385,6 +385,7 @@ pub struct Explosion<'a> {
     sound: Sound,
     from_wind_charge: bool,
     fire: bool,
+    player_knockback: std::sync::Mutex<Vec<(i32, Vector3<f64>)>>,
 }
 
 impl<'a> Explosion<'a> {
@@ -405,6 +406,7 @@ impl<'a> Explosion<'a> {
             sound: Sound::EntityGenericExplode,
             from_wind_charge: false,
             fire: false,
+            player_knockback: std::sync::Mutex::new(Vec::new()),
         }
     }
 
@@ -464,6 +466,17 @@ impl<'a> Explosion<'a> {
     pub const fn with_damage_type(mut self, damage_type: DamageType) -> Self {
         self.damage_type = Some(damage_type);
         self
+    }
+
+    #[must_use]
+    pub fn player_knockback(&self, entity_id: i32) -> Option<Vector3<f64>> {
+        self.player_knockback
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .iter()
+            .filter(|(id, _)| *id == entity_id)
+            .map(|(_, knockback)| *knockback)
+            .reduce(|a, b| a + b)
     }
 
     #[must_use]
@@ -804,9 +817,17 @@ impl<'a> Explosion<'a> {
                     Some(knockback)
                 };
                 if let Some(knockback) = knockback {
-                    // TODO vanilla sends a player's knockback in `ClientboundExplodePacket`, added to the client's
-                    // motion. Setting the motion here starts from the server's stale copy of a player's velocity.
-                    entity.add_velocity(knockback);
+                    if entity_base
+                        .get_player()
+                        .is_some_and(|player| player.client.bedrock().is_none())
+                    {
+                        self.player_knockback
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .push((entity.entity_id, knockback));
+                    } else {
+                        entity.add_velocity(knockback);
+                    }
                 }
             }
 

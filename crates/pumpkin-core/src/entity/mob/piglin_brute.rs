@@ -5,7 +5,10 @@ use std::sync::{
 
 use pumpkin_data::Block;
 use pumpkin_data::BlockState;
+use pumpkin_data::data_component_impl::EquipmentSlot;
 use pumpkin_data::entity::EntityType;
+use pumpkin_data::item::Item;
+use pumpkin_data::item_stack::ItemStack;
 use pumpkin_data::sound::{Sound, SoundCategory};
 use pumpkin_data::tracked_data;
 use pumpkin_nbt::compound::NbtCompound;
@@ -183,6 +186,15 @@ impl Mob for PiglinBruteEntity {
     ) -> Option<SpawnGroupData> {
         let home = self.mob_entity.living_entity.entity.block_pos.load();
         self.mob_entity.set_home_to(home, Self::HOME_RADIUS);
+        self.mob_entity
+            .living_entity
+            .entity_equipment
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .put(
+                &EquipmentSlot::MAIN_HAND,
+                ItemStack::new(1, &Item::GOLDEN_AXE),
+            );
         self.default_finalize_spawn(world, group_data)
     }
 
