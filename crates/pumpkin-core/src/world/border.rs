@@ -2,6 +2,8 @@ use pumpkin_protocol::java::client::play::{
     CInitializeWorldBorder, CSetBorderCenter, CSetBorderLerpSize, CSetBorderSize,
     CSetBorderWarningDelay, CSetBorderWarningDistance,
 };
+use std::time::Instant;
+
 use pumpkin_util::math::boundingbox::BoundingBox;
 use pumpkin_util::math::vector3::Vector3;
 
@@ -16,6 +18,7 @@ pub struct Worldborder {
     pub old_diameter: f64,
     pub new_diameter: f64,
     pub speed: i64,
+    pub lerp_started: Option<Instant>,
     pub portal_teleport_boundary: i32,
     pub warning_blocks: i32,
     pub warning_time: i32,
@@ -39,6 +42,7 @@ impl Worldborder {
             old_diameter: diameter,
             new_diameter: diameter,
             speed,
+            lerp_started: None,
             portal_teleport_boundary: 29_999_984,
             warning_blocks,
             warning_time,
@@ -47,13 +51,40 @@ impl Worldborder {
         }
     }
 
+    #[must_use]
+    pub fn remaining_lerp_ticks(&self) -> i64 {
+        match self.lerp_started {
+            Some(started) if self.speed > 0 => {
+                let elapsed = (started.elapsed().as_millis() / 50) as i64;
+                (self.speed - elapsed).max(0)
+            }
+            _ => 0,
+        }
+    }
+
+    #[must_use]
+    pub fn current_diameter(&self) -> f64 {
+        let remaining = self.remaining_lerp_ticks();
+        if remaining <= 0 || self.speed <= 0 {
+            return self.new_diameter;
+        }
+        let progress = 1.0 - remaining as f64 / self.speed as f64;
+        self.old_diameter + (self.new_diameter - self.old_diameter) * progress
+    }
+
     pub fn init_client(&self, client: &JavaClient) {
+        let remaining = self.remaining_lerp_ticks();
+        let old_diameter = if remaining > 0 {
+            self.current_diameter()
+        } else {
+            self.new_diameter
+        };
         if let Ok(data) = client.serialize_packet(&CInitializeWorldBorder::new(
             self.center_x,
             self.center_z,
-            self.old_diameter,
+            old_diameter,
             self.new_diameter,
-            self.speed.into(),
+            remaining.into(),
             self.portal_teleport_boundary.into(),
             self.warning_blocks.into(),
             self.warning_time.into(),
@@ -69,19 +100,25 @@ impl Worldborder {
         world.broadcast_packet_all(&CSetBorderCenter::new(self.center_x, self.center_z));
     }
 
-    pub fn set_diameter(&mut self, world: &World, diameter: f64, speed: Option<i64>) {
-        self.old_diameter = self.new_diameter;
+    pub fn set_diameter(&mut self, world: &World, diameter: f64, millis: Option<i64>) {
+        self.old_diameter = self.current_diameter();
         self.new_diameter = diameter;
 
-        match speed {
-            Some(speed) => {
+        match millis {
+            Some(millis) => {
+                let ticks = (millis / 50).max(1);
+                self.speed = ticks;
+                self.lerp_started = Some(Instant::now());
                 world.broadcast_packet_all(&CSetBorderLerpSize::new(
                     self.old_diameter,
                     self.new_diameter,
-                    speed.into(),
+                    ticks.into(),
                 ));
             }
             None => {
+                self.old_diameter = diameter;
+                self.speed = 0;
+                self.lerp_started = None;
                 world.broadcast_packet_all(&CSetBorderSize::new(self.new_diameter));
             }
         }
@@ -117,6 +154,7 @@ impl Worldborder {
         self.old_diameter = 29_999_984.0;
         self.new_diameter = 29_999_984.0;
         self.speed = 0;
+        self.lerp_started = None;
         self.portal_teleport_boundary = 29_999_984;
         self.warning_blocks = 5;
         self.warning_time = 15;
