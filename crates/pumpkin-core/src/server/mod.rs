@@ -620,6 +620,7 @@ impl Server {
 
         world_to_unload.shutdown().await;
         world_to_unload.unload().await;
+        world_to_unload.level.world_portal.store(Arc::new(None));
 
         self.worlds.rcu(|w_list| {
             let mut new_list = (**w_list).clone();
