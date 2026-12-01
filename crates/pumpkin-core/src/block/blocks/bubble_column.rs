@@ -128,6 +128,13 @@ fn reconcile_action(
     }
 }
 
+pub(crate) fn schedule_column_above(world: &Arc<World>, position: BlockPos) {
+    let above = position.up();
+    if is_source_water(world, above) {
+        schedule_reconcile(world, above, CREATE_DELAY_TICKS);
+    }
+}
+
 fn schedule_reconcile(world: &Arc<World>, position: BlockPos, delay: u8) {
     world.schedule_block_tick(&Block::BUBBLE_COLUMN, position, delay, TickPriority::Normal);
 }

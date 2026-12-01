@@ -3,12 +3,17 @@ use pumpkin_data::{
 };
 use pumpkin_macros::pumpkin_block;
 
-use crate::block::{BlockBehaviour, OnEntityStepArgs};
+use crate::block::blocks::bubble_column::schedule_column_above;
+use crate::block::{BlockBehaviour, OnEntityStepArgs, PlacedArgs};
 
 #[pumpkin_block("minecraft:magma_block")]
 pub struct MagmaBlock;
 
 impl BlockBehaviour for MagmaBlock {
+    fn placed(&self, args: PlacedArgs<'_>) {
+        schedule_column_above(args.world, *args.position);
+    }
+
     fn on_entity_step(&self, args: OnEntityStepArgs<'_>) {
         {
             // Only living entities take damage
