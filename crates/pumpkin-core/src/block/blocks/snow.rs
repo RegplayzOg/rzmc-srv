@@ -22,7 +22,7 @@ impl BlockBehaviour for LayeredSnowBlock {
     fn can_update_at(&self, args: CanUpdateAtArgs<'_>) -> bool {
         let props = SnowLikeProperties::from_state_id(args.state_id);
         if props.layers < 8 {
-            args.direction == BlockDirection::Down
+            matches!(args.direction, BlockDirection::Up | BlockDirection::Down)
         } else {
             false
         }

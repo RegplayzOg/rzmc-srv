@@ -261,6 +261,22 @@ impl BlockBehaviour for FireBlock {
             return;
         }
 
+        let spread_radius = world
+            .level_info
+            .load()
+            .game_rules
+            .fire_spread_radius_around_player;
+        if spread_radius == 0 {
+            return;
+        }
+        if spread_radius > 0
+            && world
+                .get_closest_player(pos.to_centered_f64(), spread_radius as f64)
+                .is_none()
+        {
+            return;
+        }
+
         let block_state = world.get_block_state(pos);
         let block_below = world.get_block(&pos.down());
 
@@ -366,14 +382,6 @@ impl BlockBehaviour for FireBlock {
             300 + extra,
             new_age,
         );
-
-        // Respect the `fire_spread_radius_around_player` gamerule.
-        // -1 = disabled (allow unlimited spread), 0 = disabled (no spread), >0 = radius in blocks
-        let spread_radius = world
-            .level_info
-            .load()
-            .game_rules
-            .fire_spread_radius_around_player;
 
         // Try to spread fire to nearby air blocks
         let difficulty = world.level_info.load().difficulty as i32;

@@ -246,8 +246,10 @@ impl BlockBehaviour for BubbleColumnBlock {
                 schedule_reconcile(args.world, *args.position, REMOVE_DELAY_TICKS);
             } else if args.block == &Block::WATER
                 && is_source_water_state(state)
-                && (args.source_block == &Block::BUBBLE_COLUMN
-                    || kind_from_support(args.source_block).is_some())
+                && {
+                    let below_state = args.world.get_block_state_id(&args.position.down());
+                    kind_from_below(Block::from_state_id(below_state), below_state).is_some()
+                }
             {
                 schedule_reconcile(args.world, *args.position, CREATE_DELAY_TICKS);
             }
