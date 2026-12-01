@@ -3,8 +3,14 @@ use pumpkin_util::PermissionLvl;
 use pumpkin_util::permission::{Permission, PermissionDefault, PermissionRegistry};
 use pumpkin_util::text::TextComponent;
 
-use crate::command::argument_builder::{ArgumentBuilder, argument, command};
+use crate::command::argument_builder::{ArgumentBuilder, argument, command, literal};
 use crate::command::argument_types::function::FunctionArgumentType;
+use crate::command::argument_types::nbt::NbtCompoundArgumentType;
+use crate::command::argument_types::nbt_path::{NbtPath, NbtPathArgumentType};
+use crate::command::commands::data::{TargetKind, get_single_tag, make_target_arg};
+use crate::command::errors::command_syntax_error::CommandSyntaxError;
+use pumpkin_nbt::compound::NbtCompound;
+use pumpkin_nbt::tag::NbtTag;
 use crate::command::context::command_context::CommandContext;
 use crate::command::errors::error_types::{CommandErrorType, LiteralCommandErrorType};
 use crate::command::node::dispatcher::CommandDispatcher;
@@ -27,6 +33,9 @@ pub(super) static ERROR_CHAIN_LIMIT_EXCEEDED: LiteralCommandErrorType =
 pub(super) static ERROR_COMMAND_CHAIN_LIMIT_EXCEEDED: LiteralCommandErrorType =
     LiteralCommandErrorType::new("Maximum number of commands in a function chain reached");
 
+pub(super) static ERROR_EXPECTED_COMPOUND: LiteralCommandErrorType =
+    LiteralCommandErrorType::new("Function arguments must be a compound tag");
+
 struct FunctionSuggestionProvider;
 
 impl SuggestionProvider for FunctionSuggestionProvider {
@@ -44,18 +53,51 @@ impl SuggestionProvider for FunctionSuggestionProvider {
     }
 }
 
-struct FunctionExecutor;
+#[derive(Clone, Copy)]
+enum ArgumentSource {
+    None,
+    Inline,
+    Data(TargetKind, bool),
+}
+
+struct FunctionExecutor(ArgumentSource);
+
+impl FunctionExecutor {
+    fn arguments(&self, context: &CommandContext) -> Result<Option<NbtCompound>, CommandSyntaxError> {
+        match self.0 {
+            ArgumentSource::None => Ok(None),
+            ArgumentSource::Inline => Ok(Some(
+                NbtCompoundArgumentType::get(context, "arguments")?.clone(),
+            )),
+            ArgumentSource::Data(kind, has_path) => {
+                let accessor = kind.access(context, "target")?;
+                if has_path {
+                    let path = context.get_argument::<NbtPath>("path")?;
+                    match get_single_tag(path, accessor.as_ref())? {
+                        NbtTag::Compound(compound) => Ok(Some(compound)),
+                        _ => Err(ERROR_EXPECTED_COMPOUND.create_without_context()),
+                    }
+                } else {
+                    Ok(Some(accessor.get_data()?))
+                }
+            }
+        }
+    }
+}
 
 impl CommandExecutor for FunctionExecutor {
     fn execute(&self, context: &CommandContext) -> CommandExecutorResult {
         let name_str = FunctionArgumentType::get(context, "name")?;
         let server = context.server();
+        let arguments = self.arguments(context)?;
 
         let run =
-            match server
-                .datapack_manager
-                .execute_function_with_result(server, &context.source, name_str)
-            {
+            match server.datapack_manager.execute_function_with_arguments(
+                server,
+                &context.source,
+                name_str,
+                arguments.as_ref(),
+            ) {
                 Ok(run) => run,
                 Err(FunctionRunError::ChainLimitExceeded) => {
                     return Err(ERROR_CHAIN_LIMIT_EXCEEDED.create_without_context());
@@ -111,11 +153,34 @@ pub fn register(dispatcher: &mut CommandDispatcher, registry: &PermissionRegistr
         PermissionDefault::Op(PermissionLvl::Two),
     ));
 
+    let mut with_node = literal("with");
+    for (kind, name) in [
+        (TargetKind::Entity, "entity"),
+        (TargetKind::Block, "block"),
+        (TargetKind::Storage, "storage"),
+    ] {
+        with_node = with_node.then(
+            literal(name).then(
+                make_target_arg(kind, "target")
+                    .executes(FunctionExecutor(ArgumentSource::Data(kind, false)))
+                    .then(
+                        argument("path", NbtPathArgumentType)
+                            .executes(FunctionExecutor(ArgumentSource::Data(kind, true))),
+                    ),
+            ),
+        );
+    }
+
     dispatcher.register(
         command("function", DESCRIPTION).requires(PERMISSION).then(
             argument("name", FunctionArgumentType)
                 .suggests(FunctionSuggestionProvider)
-                .executes(FunctionExecutor),
+                .executes(FunctionExecutor(ArgumentSource::None))
+                .then(
+                    argument("arguments", NbtCompoundArgumentType)
+                        .executes(FunctionExecutor(ArgumentSource::Inline)),
+                )
+                .then(with_node),
         ),
     );
 }
