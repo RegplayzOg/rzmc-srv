@@ -1440,6 +1440,7 @@ interface event {
     record tnt-prime-event {
         block-pos: block-pos,
         prime-reason: string,
+        player: option<player>,
         cancelled: bool
     }
 

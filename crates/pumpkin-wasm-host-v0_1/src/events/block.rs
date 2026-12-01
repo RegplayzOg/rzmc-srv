@@ -1,6 +1,8 @@
 use pumpkin_data::BlockStateId;
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use pumpkin_data::item_stack::ItemStack;
+use wasmtime::component::Resource;
 
 use crate::{
     events::{
@@ -549,11 +551,18 @@ impl ToFromWasmEvent for TNTPrimeEvent {
         })
     }
 
+    fn apply_wasm_event(&mut self, event: Event, _state: &mut PluginHostState) {
+        if let Event::TntPrimeEvent(data) = event {
+            self.cancelled = data.cancelled;
+        }
+    }
+
     fn from_wasm_event(event: Event, _state: &mut PluginHostState) -> Self {
         match event {
             Event::TntPrimeEvent(data) => Self {
                 block_pos: from_wasm_block_position(data.block_pos),
                 prime_reason: data.prime_reason,
+                player: None,
                 cancelled: data.cancelled,
             },
             _ => panic!("unexpected event type"),
@@ -825,10 +834,22 @@ impl ToFromWasmEvent for BlockDropItemEvent {
     }
 
     fn apply_wasm_event(&mut self, event: Event, state: &mut PluginHostState) {
-        cleanup_event(&event, state);
-        if let Event::BlockDropItemEvent(data) = event {
+        if let Event::BlockDropItemEvent(data) = &event {
+            self.items = data
+                .items
+                .iter()
+                .filter_map(|res| {
+                    state
+                        .resource_table
+                        .get::<Arc<Mutex<ItemStack>>>(&Resource::new_borrow(res.rep()))
+                        .ok()
+                        .and_then(|stack| stack.try_lock().ok().map(|stack| stack.clone()))
+                })
+                .filter(|stack| !stack.is_empty())
+                .collect();
             self.cancelled = data.cancelled;
         }
+        cleanup_event(&event, state);
     }
 
     fn from_wasm_event(event: Event, _state: &mut PluginHostState) -> Self {
