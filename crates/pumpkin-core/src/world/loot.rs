@@ -52,6 +52,7 @@ pub struct LootContextParameters<'a> {
     pub interacting_entity: Option<&'a dyn EntityBase>,
     pub predicate_lookup: Option<&'a LootLookup<'a>>,
     pub modifier_lookup: Option<&'a LootLookup<'a>>,
+    pub player: Option<std::sync::Arc<crate::entity::player::Player>>,
 }
 
 pub type LootLookup<'a> = dyn Fn(&str) -> Option<serde_json::Value> + 'a;
