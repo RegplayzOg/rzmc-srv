@@ -93,11 +93,11 @@ impl BlockBehaviour for TrapDoorBlock {
 
         let player_facing = args.player.get_entity().get_horizontal_facing();
 
-        // Correct facing logic using Option unwrap
         let facing = args
             .direction
+            .opposite()
             .to_horizontal_facing()
-            .unwrap_or(player_facing);
+            .unwrap_or_else(|| player_facing.opposite());
 
         trapdoor_props.facing = facing;
 
