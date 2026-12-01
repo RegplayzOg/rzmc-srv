@@ -15,12 +15,29 @@ pub fn load_test_functions<S: std::hash::BuildHasher>(
 }
 
 fn parse_function_content(content: &str) -> Vec<String> {
-    content
-        .lines()
-        .map(str::trim)
-        .filter(|line| !line.is_empty() && !line.starts_with('#'))
-        .map(|line| line.strip_prefix('/').unwrap_or(line).to_string())
-        .collect()
+    let mut commands = Vec::new();
+    let mut pending = String::new();
+    for raw in content.lines() {
+        let line = raw.trim();
+        if pending.is_empty() && (line.is_empty() || line.starts_with('#')) {
+            continue;
+        }
+        if let Some(head) = line.strip_suffix('\\') {
+            pending.push_str(head);
+            continue;
+        }
+        pending.push_str(line);
+        let command = std::mem::take(&mut pending);
+        let command = command.trim();
+        if !command.is_empty() {
+            commands.push(command.strip_prefix('/').unwrap_or(command).to_string());
+        }
+    }
+    let command = pending.trim();
+    if !command.is_empty() {
+        commands.push(command.strip_prefix('/').unwrap_or(command).to_string());
+    }
+    commands
 }
 
 pub fn load_functions_from_dir<S: std::hash::BuildHasher>(
@@ -133,5 +150,16 @@ mod tests {
                 "give @p stick 5".to_string()
             ]
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_function_content;
+
+    #[test]
+    fn joins_backslash_continuations() {
+        let parsed = parse_function_content("# c\nsay one \\n  two\n/say three\n");
+        assert_eq!(parsed, vec!["say one two", "say three"]);
     }
 }
