@@ -1509,6 +1509,7 @@ impl DatapackManager {
         self.run_function_lines(name, visit).map(|run| run.executed)
     }
 
+    #[cfg(test)]
     fn run_function_lines(
         &self,
         name: &str,

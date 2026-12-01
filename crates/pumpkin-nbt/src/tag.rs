@@ -249,7 +249,7 @@ impl NbtTag {
                 }
 
                 let len = len as usize;
-                if len > crate::MAX_ARRAY_LENGTH {
+                if len > crate::MAX_LIST_LENGTH {
                     return Err(Error::LargeLength(len));
                 }
 
@@ -267,7 +267,7 @@ impl NbtTag {
                 }
 
                 let len = len as usize;
-                if len > crate::MAX_ARRAY_LENGTH {
+                if len > crate::MAX_LIST_LENGTH {
                     return Err(Error::LargeLength(len));
                 }
 
@@ -284,7 +284,7 @@ impl NbtTag {
                 }
 
                 let len = len as usize;
-                if len > crate::MAX_ARRAY_LENGTH {
+                if len > crate::MAX_LIST_LENGTH {
                     return Err(Error::LargeLength(len));
                 }
 
@@ -367,7 +367,7 @@ impl NbtTag {
                 }
 
                 let len = len as usize;
-                if len > crate::MAX_ARRAY_LENGTH {
+                if len > crate::MAX_LIST_LENGTH {
                     return Err(Error::LargeLength(len));
                 }
 
