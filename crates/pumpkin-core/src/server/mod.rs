@@ -768,6 +768,15 @@ impl Server {
             return Some((first_world, Some(data)));
         };
         let Some(dimension) = Dimension::from_name(dimension_key) else {
+            if let Some(world) = self
+                .worlds
+                .load()
+                .iter()
+                .find(|w| w.dimension.minecraft_name == dimension_key)
+                .cloned()
+            {
+                return Some((world, Some(data)));
+            }
             warn!("Invalid dimension key in player data: {dimension_key}");
             return Some((first_world, Some(data)));
         };
