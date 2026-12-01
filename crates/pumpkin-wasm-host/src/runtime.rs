@@ -540,6 +540,8 @@ pub async fn on_load(
         .await
 }
 
+const PLUGIN_UNLOAD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub async fn on_unload(
     wasm_plugin: &WasmPlugin,
     context: Arc<Context>,
@@ -555,62 +557,67 @@ pub async fn on_unload(
 
     let plugin_instance = wasm_plugin.plugin_instance.clone();
     let api_version = wasm_plugin.api_version;
-    wasm_plugin
-        .store
-        .shutdown(move |mut guest| {
-            Box::pin(async move {
-                match api_version {
-                    PluginApiVersion::V0_1 => {
-                        let plugin =
-                            guest_exports::<pumpkin_wasm_host_v0_1::Plugin>(&plugin_instance)?;
-                        let (context_res, context_rep) = guest.with(|mut store| {
-                            let resource = store.data_mut().add(context)?;
-                            let rep = resource.rep();
-                            Ok::<_, wasmtime::Error>((resource, rep))
-                        })?;
+    let shutdown = wasm_plugin.store.shutdown(move |mut guest| {
+        Box::pin(async move {
+            match api_version {
+                PluginApiVersion::V0_1 => {
+                    let plugin = guest_exports::<pumpkin_wasm_host_v0_1::Plugin>(&plugin_instance)?;
+                    let (context_res, context_rep) = guest.with(|mut store| {
+                        let resource = store.data_mut().add(context)?;
+                        let rep = resource.rep();
+                        Ok::<_, wasmtime::Error>((resource, rep))
+                    })?;
 
-                        let result = guest
-                            .call(plugin.func_on_unload(), (context_res,))
-                            .await
-                            .map(|(result,)| result);
+                    let result = guest
+                        .call(plugin.func_on_unload(), (context_res,))
+                        .await
+                        .map(|(result,)| result);
 
-                        guest.with(|mut store| {
-                            let _ = store.data_mut().resource_table.delete::<Arc<Context>>(
-                                wasmtime::component::Resource::new_own(context_rep),
-                            );
-                        });
+                    guest.with(|mut store| {
+                        let _ = store.data_mut().resource_table.delete::<Arc<Context>>(
+                            wasmtime::component::Resource::new_own(context_rep),
+                        );
+                    });
 
-                        result
-                    }
-                    #[cfg(feature = "v0_2")]
-                    PluginApiVersion::V0_2 => {
-                        let plugin =
-                            guest_exports::<pumpkin_wasm_host_v0_2::Plugin>(&plugin_instance)?;
-                        let (context_res, context_rep) = guest.with(|mut store| {
-                            let resource = store.data_mut().add(context)?;
-                            let rep = resource.rep();
-                            Ok::<_, wasmtime::Error>((resource, rep))
-                        })?;
-
-                        let result = guest
-                            .call(plugin.func_on_unload(), (context_res,))
-                            .await
-                            .map(|(result,)| result);
-
-                        guest.with(|mut store| {
-                            let _ = store.data_mut().resource_table.delete::<Arc<Context>>(
-                                wasmtime::component::Resource::new_own(context_rep),
-                            );
-                        });
-
-                        result
-                    }
-                    #[cfg(not(feature = "v0_2"))]
-                    PluginApiVersion::V0_2 => Err(v0_2_disabled()),
+                    result
                 }
-            })
+                #[cfg(feature = "v0_2")]
+                PluginApiVersion::V0_2 => {
+                    let plugin = guest_exports::<pumpkin_wasm_host_v0_2::Plugin>(&plugin_instance)?;
+                    let (context_res, context_rep) = guest.with(|mut store| {
+                        let resource = store.data_mut().add(context)?;
+                        let rep = resource.rep();
+                        Ok::<_, wasmtime::Error>((resource, rep))
+                    })?;
+
+                    let result = guest
+                        .call(plugin.func_on_unload(), (context_res,))
+                        .await
+                        .map(|(result,)| result);
+
+                    guest.with(|mut store| {
+                        let _ = store.data_mut().resource_table.delete::<Arc<Context>>(
+                            wasmtime::component::Resource::new_own(context_rep),
+                        );
+                    });
+
+                    result
+                }
+                #[cfg(not(feature = "v0_2"))]
+                PluginApiVersion::V0_2 => Err(v0_2_disabled()),
+            }
         })
-        .await
+    });
+    match tokio::time::timeout(PLUGIN_UNLOAD_TIMEOUT, shutdown).await {
+        Ok(result) => result,
+        Err(_) => {
+            tracing::warn!(
+                "Wasm plugin did not finish unloading within {}s; abandoning it",
+                PLUGIN_UNLOAD_TIMEOUT.as_secs()
+            );
+            Ok(Ok(()))
+        }
+    }
 }
 
 pub async fn handle_ipc_message(

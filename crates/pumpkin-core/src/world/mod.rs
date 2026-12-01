@@ -6497,6 +6497,7 @@ impl World {
                 block_state: Some(broken_block_state),
                 position: Some(position.to_f64()),
                 killed_by_player: Some(cause.is_some()),
+                player: cause.cloned(),
                 ..Default::default()
             };
             crate::block::drop_loot(self, broken_block, position, true, &params);

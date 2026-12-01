@@ -620,6 +620,7 @@ impl Server {
 
         world_to_unload.shutdown().await;
         world_to_unload.unload().await;
+        world_to_unload.level.world_portal.store(Arc::new(None));
 
         self.worlds.rcu(|w_list| {
             let mut new_list = (**w_list).clone();
@@ -768,6 +769,15 @@ impl Server {
             return Some((first_world, Some(data)));
         };
         let Some(dimension) = Dimension::from_name(dimension_key) else {
+            if let Some(world) = self
+                .worlds
+                .load()
+                .iter()
+                .find(|w| w.dimension.minecraft_name == dimension_key)
+                .cloned()
+            {
+                return Some((world, Some(data)));
+            }
             warn!("Invalid dimension key in player data: {dimension_key}");
             return Some((first_world, Some(data)));
         };

@@ -85,6 +85,7 @@ impl TNTBlock {
         let mut event = crate::plugin::api::events::block::tnt_prime::TNTPrimeEvent::new(
             *location,
             "REDSTONE".to_string(),
+            source.and_then(|entity| world.get_player_by_id(entity.entity_id)),
         );
         if let Some(server) = world.server.upgrade() {
             event = server.plugin_manager.fire_blocking(&server, event);

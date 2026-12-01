@@ -1,6 +1,8 @@
 use pumpkin_data::BlockStateId;
 use std::sync::Arc;
 use tokio::sync::Mutex;
+use pumpkin_data::item_stack::ItemStack;
+use wasmtime::component::Resource;
 
 use crate::{
     events::{
@@ -541,18 +543,29 @@ impl ToFromWasmEvent for SpongeAbsorbEvent {
 impl ToFromWasmEvent for TNTPrimeEvent {
     type Wit = TntPrimeEventData;
 
-    fn to_wasm_event(&self, _state: &mut PluginHostState) -> Self::Wit {
+    fn to_wasm_event(&self, state: &mut PluginHostState) -> Self::Wit {
+        let player = self
+            .player
+            .as_ref()
+            .map(|p| state.add(p.clone()).expect("failed to add player resource"));
         Self::Wit {
             block_pos: to_wasm_block_position(self.block_pos),
             prime_reason: self.prime_reason.clone(),
+            player,
             cancelled: self.cancelled,
         }
     }
 
-    fn from_wasm_event(data: Self::Wit, _state: &mut PluginHostState) -> Self {
+    fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+        data.cleanup_event(state);
+        self.cancelled = data.cancelled;
+    }
+
+    fn from_wasm_event(data: Self::Wit, state: &mut PluginHostState) -> Self {
         Self {
             block_pos: from_wasm_block_position(data.block_pos),
             prime_reason: data.prime_reason,
+            player: data.player.map(|p| consume_player(state, &p)),
             cancelled: data.cancelled,
         }
     }
@@ -799,6 +812,18 @@ impl ToFromWasmEvent for BlockDropItemEvent {
     }
 
     fn apply_wasm_event(&mut self, data: Self::Wit, state: &mut PluginHostState) {
+        self.items = data
+            .items
+            .iter()
+            .filter_map(|res| {
+                state
+                    .resource_table
+                    .get::<Arc<Mutex<ItemStack>>>(&Resource::new_borrow(res.rep()))
+                    .ok()
+                    .and_then(|stack| stack.try_lock().ok().map(|stack| stack.clone()))
+            })
+            .filter(|stack| !stack.is_empty())
+            .collect();
         data.cleanup_event(state);
         self.cancelled = data.cancelled;
     }

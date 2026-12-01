@@ -4914,6 +4914,14 @@ impl Player {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(other_id);
+        let world = self.world();
+        if let Some(other) = world.get_player_by_uuid(other_id)
+            && let Some(tracked) = world
+                .entity_tracker
+                .get_tracked_entity(other.get_entity().entity_id)
+        {
+            tracked.remove_player(self);
+        }
     }
 
     pub fn show_player(&self, other_id: uuid::Uuid) {
@@ -4921,6 +4929,15 @@ impl Player {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&other_id);
+        let world = self.world();
+        if let Some(viewer) = world.get_player_by_uuid(self.gameprofile.id)
+            && let Some(other) = world.get_player_by_uuid(other_id)
+            && let Some(tracked) = world
+                .entity_tracker
+                .get_tracked_entity(other.get_entity().entity_id)
+        {
+            tracked.update_player(&viewer, &world);
+        }
     }
 
     pub fn can_see(&self, other_id: &uuid::Uuid) -> bool {
@@ -7589,6 +7606,18 @@ impl Player {
         }
 
         if self.gamemode.load() == GameMode::Spectator {
+            let mut event = InventoryClickEvent::new(
+                self,
+                window_type,
+                click_type,
+                slot,
+                raw_slot,
+                clicked_item,
+                cursor_item,
+                i32::from(hotbar_button),
+            );
+            event.cancelled = true;
+            server.plugin_manager.fire_blocking(server, event);
             let screen_handler_arc = self
                 .current_screen_handler
                 .lock()

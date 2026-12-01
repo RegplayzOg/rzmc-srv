@@ -588,7 +588,11 @@ impl CleanupEvent for wit_event::SpongeAbsorbEvent {
 }
 
 impl CleanupEvent for wit_event::TntPrimeEvent {
-    fn cleanup_event(&self, _state: &mut PluginHostState) {}
+    fn cleanup_event(&self, state: &mut PluginHostState) {
+        if let Some(res) = &self.player {
+            cleanup_player(state, res);
+        }
+    }
 }
 
 impl CleanupEvent for wit_event::WeatherChangeEvent {

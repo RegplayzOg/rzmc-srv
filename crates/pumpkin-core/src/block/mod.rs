@@ -534,7 +534,7 @@ pub fn collect_loot(
     let mut event = crate::plugin::block::block_drop_item::BlockDropItemEvent {
         block_pos: *pos,
         world: world.clone(),
-        player: None,
+        player: params.player.clone(),
         items,
         cancelled: false,
     };
