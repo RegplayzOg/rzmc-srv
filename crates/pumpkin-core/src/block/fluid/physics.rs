@@ -10,6 +10,10 @@ pub fn can_be_replaced(block_state: &BlockState, block: &Block, fluid: &'static 
         return false;
     }
 
+    if block.id == Block::BUBBLE_COLUMN.id && fluid.matches_type(&Fluid::WATER) {
+        return false;
+    }
+
     // Fluid Logic
     if let Some(other_fluid) = Fluid::from_state_id(block_state.id)
         && !fluid.matches_type(other_fluid)
