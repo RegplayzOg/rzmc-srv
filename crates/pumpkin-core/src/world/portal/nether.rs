@@ -664,7 +664,7 @@ impl NetherPortal {
                         }
 
                         let air_height = y - bottom_y;
-                        if air_height >= 3 && bottom_y + 4 <= top_y_limit {
+                        if (air_height <= 0 || air_height >= 3) && bottom_y + 4 <= top_y_limit {
                             let floor_pos = BlockPos(Vector3::new(check_x, bottom_y, check_z));
 
                             for check_axis in [HorizontalAxis::X, HorizontalAxis::Z] {
