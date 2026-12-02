@@ -94,7 +94,7 @@ impl IllusionerEntity {
                     IllusionerSpellKind::Blindness,
                 )),
             );
-            goal_selector.add_goal(6, Box::new(BowAttackGoal::new(0.5, 20, 15.0)));
+            goal_selector.add_goal(6, Box::new(BowAttackGoal::new(0.5, 20, 20, 15.0)));
             goal_selector.add_goal(4, Box::new(LongDistancePatrolGoal::new(0.7, 0.595)));
             goal_selector.add_goal(4, Box::new(RaiderMoveThroughVillageGoal::new(1.05)));
             goal_selector.add_goal(4, Box::new(PathfindToRaidGoal::default()));
