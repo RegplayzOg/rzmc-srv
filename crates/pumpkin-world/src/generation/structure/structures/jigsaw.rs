@@ -887,8 +887,8 @@ impl StructurePieceBase for PoolElementStructurePiece {
     fn place(
         &mut self,
         chunk: &mut crate::ProtoChunk,
-        block_registry: &dyn crate::world::WorldPortalExt,
-        random: &mut pumpkin_util::random::RandomGenerator,
+        _block_registry: &dyn crate::world::WorldPortalExt,
+        _random: &mut pumpkin_util::random::RandomGenerator,
         _seed: i64,
         chunk_box: &pumpkin_util::math::block_box::BlockBox,
     ) {
@@ -926,19 +926,25 @@ impl StructurePieceBase for PoolElementStructurePiece {
                     chunk_box,
                 );
             });
+    }
+}
 
-        if let Some(feature) = self.element.feature()
-            && let Some(placed_feature) =
-                crate::generation::feature::placed_features::PLACED_FEATURES.get(&feature)
+impl PoolElementStructurePiece {
+    pub fn place_feature<T: crate::generation::proto_chunk::GenerationCache>(
+        &self,
+        cache: &mut T,
+        block_registry: &dyn crate::world::WorldPortalExt,
+        random: &mut pumpkin_util::random::RandomGenerator,
+    ) -> bool {
+        let Some(feature) = self.element.feature() else {
+            return false;
+        };
+        if let Some(placed_feature) =
+            crate::generation::feature::placed_features::PLACED_FEATURES.get(&feature)
         {
-            placed_feature.generate_in_proto_chunk(
-                chunk,
-                block_registry,
-                feature,
-                random,
-                self.pos,
-            );
+            placed_feature.generate_in_cache(cache, block_registry, feature, random, self.pos);
         }
+        true
     }
 }
 

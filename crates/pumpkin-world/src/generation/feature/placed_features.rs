@@ -80,6 +80,38 @@ impl PlacedFeature {
         }
     }
 
+    pub fn generate_in_cache<T: GenerationCache>(
+        &self,
+        cache: &mut T,
+        block_registry: &dyn crate::world::WorldPortalExt,
+        feature_name: pumpkin_data::placed_feature::PlacedFeature,
+        random: &mut RandomGenerator,
+        pos: BlockPos,
+    ) -> bool {
+        let Some(feature) = (match &self.feature {
+            Feature::Named(name) => CONFIGURED_FEATURES.get(name),
+            Feature::Inlined(feature) => Some(feature.as_ref()),
+        }) else {
+            return false;
+        };
+        if let ConfiguredFeature::SculkPatch(feature) = feature {
+            return feature.generate_in_proto_chunk(cache.get_center_chunk_mut(), random, pos);
+        }
+        let (min_y, height) = {
+            let center = cache.get_center_chunk();
+            (center.generation_bottom_y(), center.generation_height())
+        };
+        self.generate(
+            cache,
+            block_registry,
+            min_y,
+            height,
+            feature_name,
+            random,
+            pos,
+        )
+    }
+
     #[expect(clippy::too_many_arguments)]
     pub fn generate<T: GenerationCache>(
         &self,
