@@ -1,0 +1,5 @@
+org.bukkit.enchantments.Enchantment
+org.bukkit.potion.PotionEffectType
+org.bukkit.generator.structure.Structure
+org.bukkit.GameRule
+org.bukkit.GameEvent

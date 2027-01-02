@@ -1,0 +1,19 @@
+[package]
+name = "rzmc-multiversion"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+build = "build.rs"
+
+[dependencies]
+rzmc-protocol = { path = "../rzmc-protocol" }
+rzmc-nbt = { path = "../rzmc-nbt" }
+rzmc-components = { path = "../rzmc-components" }
+bytes.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true

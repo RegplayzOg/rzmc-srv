@@ -1,0 +1,15 @@
+[package]
+name = "rzmc-plugin-host"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+jni.workspace = true
+uuid.workspace = true
+thiserror.workspace = true
+ureq.workspace = true
+tokio = { workspace = true, features = ["sync"] }
+serde_json.workspace = true
+sha1.workspace = true
+zip.workspace = true

@@ -1,0 +1,148 @@
+minecraft = "26.4.1"
+
+[[plugin]]
+name = "ProtocolLib"
+version = "dev-build-782"
+source = "ci.dmulloy2.net"
+file = "ProtocolLib.jar"
+url = "https://ci.dmulloy2.net/job/ProtocolLib/782/artifact/build/libs/ProtocolLib.jar"
+sha256 = "cd489d9b5855f6d1b67a3ba9fb95f2f86d1d3cdc445ce6539752da812ab5715b"
+note = "CI build; newest release 5.4.0 predates 26.x"
+
+[[plugin]]
+name = "packetevents"
+version = "2.15.1+spigot"
+source = "modrinth"
+file = "packetevents-spigot-2.15.1.jar"
+url = "https://cdn.modrinth.com/data/HYKaKraK/versions/qayhOCO2/packetevents-spigot-2.15.1.jar"
+sha256 = "7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53"
+note = "lists up to 26.4, no build lists 26.4.1 yet"
+
+[[plugin]]
+name = "GrimAC"
+version = "2.3.75"
+source = "modrinth"
+file = "grimac-bukkit-2.3.75.jar"
+url = "https://cdn.modrinth.com/data/LJNGWSvH/versions/G9nzusTV/grimac-bukkit-2.3.75.jar"
+sha256 = "d5d0a8e9377273a14d8c42c43429265cdee729d912207c97640e0f7d6a764567"
+note = "newest release listing 26.4.1; 2.3.76 exists only as alpha"
+
+[[plugin]]
+name = "TAB"
+version = "6.3.0"
+source = "modrinth"
+file = "TAB v6.3.0.jar"
+url = "https://cdn.modrinth.com/data/gG7VFbG0/versions/OhuNIUO2/TAB%20v6.3.0.jar"
+sha256 = "cc3abae189503a34d4d70aa869a9d9e85f9b6328b55588d26c0fbb52bf2a2000"
+
+[[plugin]]
+name = "SkinsRestorer"
+version = "15.12.7"
+source = "modrinth"
+file = "SkinsRestorer.jar"
+url = "https://cdn.modrinth.com/data/TsLS8Py5/versions/kDI5xf0m/SkinsRestorer.jar"
+sha256 = "d0e39d8bb2032e53a23ef9c9fc19bc2b8d0c08a130e28a77a9754089b4a1ccc3"
+note = "lists up to 26.4, no build lists 26.4.1 yet"
+
+[[plugin]]
+name = "WorldEdit"
+version = "7.4.7-beta-01"
+source = "modrinth"
+file = "worldedit-bukkit-7.4.7-beta-01.jar"
+url = "https://cdn.modrinth.com/data/1u6JkXh5/versions/zKJ4fmA9/worldedit-bukkit-7.4.7-beta-01.jar"
+sha256 = "2c93b35abf43251dc82f07cdf22fc1c9496498228359a31267b797970ad0883e"
+note = "beta, newest build listing 26.4.1"
+
+[[plugin]]
+name = "WorldGuard"
+version = "7.0.22"
+source = "modrinth"
+file = "worldguard-bukkit-7.0.22.jar"
+url = "https://cdn.modrinth.com/data/DKY9btbd/versions/dsmlZDF4/worldguard-bukkit-7.0.22.jar"
+sha256 = "63cd44720f57312dc23bdeddab8996c4a9453f977ed7fece546fedb916e42291"
+
+[[plugin]]
+name = "LuckPerms"
+version = "v5.5.95-bukkit"
+source = "modrinth"
+file = "LuckPerms-Bukkit-5.5.95.jar"
+url = "https://cdn.modrinth.com/data/Vebnzrzj/versions/kDV5uNjT/LuckPerms-Bukkit-5.5.95.jar"
+sha256 = "f559bad1effa0eaa00f44191d13512dcce962f271186043ed7ee1c10f39f36cf"
+note = "lists up to 26.4, no build lists 26.4.1 yet"
+
+[[plugin]]
+name = "VaultUnlocked"
+version = "2.21.1"
+source = "modrinth"
+file = "VaultUnlocked-2.21.1.jar"
+url = "https://cdn.modrinth.com/data/ayRaM8J7/versions/PekMzpZA/VaultUnlocked-2.21.1.jar"
+sha256 = "df0c0199554bdc93d76aa957ae037f62c0f57584db205f81f0050b6f7b15961d"
+
+[[plugin]]
+name = "PlaceholderAPI"
+version = "2.12.3"
+source = "modrinth"
+file = "PlaceholderAPI-2.12.3.jar"
+url = "https://cdn.modrinth.com/data/lKEzGugV/versions/pIvQcXW8/PlaceholderAPI-2.12.3.jar"
+sha256 = "fde03259f5af6938f3c33eeb4d814000a1adabf1d2304ce14970be81f609a437"
+note = "lists up to 26.4, no build lists 26.4.1 yet"
+
+[[plugin]]
+name = "EssentialsX"
+version = "2.22.1"
+source = "modrinth"
+file = "EssentialsX-2.22.1.jar"
+url = "https://cdn.modrinth.com/data/hXiIvTyT/versions/B0EYVC8h/EssentialsX-2.22.1.jar"
+sha256 = "0ca91cd8bdc0f05cdfa38f3d891bb51638f499ed02448259d5d677f566e0347f"
+
+[[plugin]]
+name = "EssentialsXChat"
+version = "2.22.1"
+source = "modrinth"
+file = "EssentialsXChat-2.22.1.jar"
+url = "https://cdn.modrinth.com/data/2qgyQbO1/versions/z6rp0f2m/EssentialsXChat-2.22.1.jar"
+sha256 = "8df0c8bcc070cf0595938c5097454f2eeb394edcb1de862c8bba6177997d9de8"
+
+[[plugin]]
+name = "DecentHolograms"
+version = "2.10.2"
+source = "modrinth"
+file = "DecentHolograms-2.10.2.jar"
+url = "https://cdn.modrinth.com/data/w02MKsTg/versions/fbE7wARc/DecentHolograms-2.10.2.jar"
+sha256 = "99bc2b7b0af7846cc45d5800ea0acfae6846d479e048b8e5995c5afa53df27be"
+note = "lists up to 26.3, newest release"
+
+[[plugin]]
+name = "Multiverse-Core"
+version = "5.9.0"
+source = "modrinth"
+file = "multiverse-core-5.9.0.jar"
+url = "https://cdn.modrinth.com/data/3wmN97b8/versions/2KFzaPNh/multiverse-core-5.9.0.jar"
+sha256 = "5eef63454113aa9a0fe1b2e7a624c24b6020b0cbd16f9b2575b102a8f719de1c"
+note = "lists up to 26.4; 5.9.1-pre is newer but a prerelease"
+
+[[plugin]]
+name = "DiscordSRV"
+version = "1.30.6"
+source = "modrinth"
+file = "DiscordSRV-Build-1.30.6.jar"
+url = "https://cdn.modrinth.com/data/UmLGoGij/versions/nUzWjRTx/DiscordSRV-Build-1.30.6.jar"
+sha256 = "4bb07ba9277613a9d5124b4ce071ecd437e5da1688a6c02d02754a7e615e84b9"
+
+[[plugin]]
+name = "simple-voice-chat"
+version = "bukkit-2.6.28"
+source = "modrinth"
+file = "voicechat-bukkit-2.6.28.jar"
+url = "https://cdn.modrinth.com/data/9eGKb6K1/versions/D1HSyonS/voicechat-bukkit-2.6.28.jar"
+sha256 = "0765ea4edcd45e244fd2aa2f96d5ccaebb29494903e7186f39ea300d575718bc"
+note = "beta, newest build listing 26.4.1"
+
+[[plugin]]
+name = "Citizens"
+version = "2.0.45-b4289"
+source = "ci.citizensnpcs.co"
+file = "Citizens-2.0.45-b4289.jar"
+url = "https://ci.citizensnpcs.co/job/Citizens2/4289/artifact/dist/target/Citizens-2.0.45-b4289.jar"
+sha256 = "dd9ec040d1e927483580c4ef5f4b6cd0061ae85bae1bae826257733c8e12e364"
+note = "newest successful CI build; supported versions not declared by the CI"

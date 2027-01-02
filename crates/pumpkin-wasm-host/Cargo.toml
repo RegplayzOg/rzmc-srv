@@ -1,0 +1,63 @@
+[package]
+name = "pumpkin-wasm-host"
+version.workspace = true
+description = "WebAssembly plugin host for the Pumpkin server."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[build-dependencies]
+pumpkin-api-compiler.workspace = true
+
+[dependencies]
+pumpkin-core.workspace = true
+pumpkin-plugin-host.workspace = true
+pumpkin-native-wit.workspace = true
+pumpkin-plugin-runtime.workspace = true
+tokio = { workspace = true, features = [
+    "fs",
+    "macros",
+    "rt-multi-thread",
+    "sync",
+    "time",
+] }
+tracing.workspace = true
+wasmtime = { workspace = true }
+wasmtime-wasi = { workspace = true }
+wasmtime-wasi-http = { workspace = true }
+
+pumpkin-data = { workspace = true, features = ["default"] }
+pumpkin-inventory.workspace = true
+pumpkin-macros.workspace = true
+pumpkin-nbt.workspace = true
+pumpkin-protocol = { workspace = true, features = ["default"] }
+pumpkin-util.workspace = true
+pumpkin-world.workspace = true
+bytes.workspace = true
+crossbeam.workspace = true
+flate2.workspace = true
+rustc-hash.workspace = true
+rand.workspace = true
+ref-cast.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+wasmparser.workspace = true
+pumpkin-auth.workspace = true
+ed25519-dalek.workspace = true
+hex.workspace = true
+hyper = { workspace = true }
+serde.workspace = true
+thiserror.workspace = true
+wasm-encoder.workspace = true
+
+[dev-dependencies]
+wasmtime = { workspace = true, features = ["wat"] }
+tempfile.workspace = true
+wasm-encoder.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[lints]
+workspace = true

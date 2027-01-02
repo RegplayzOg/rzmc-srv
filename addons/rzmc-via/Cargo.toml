@@ -1,0 +1,17 @@
+[package]
+name = "rzmc-via"
+version.workspace = true
+description = "Lets older Minecraft Java clients join a Pumpkin server."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+pumpkin-core.workspace = true
+pumpkin-util.workspace = true
+rzmc-multiversion.workspace = true
+rzmc-protocol.workspace = true
+
+[lints]
+workspace = true

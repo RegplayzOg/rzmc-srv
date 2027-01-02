@@ -1,0 +1,5 @@
+net/
+dev/rzmc/bridge/NmsBridge.java
+dev/org/bukkit/craftbukkit/entity/CraftPlayer.java
+dev/org/bukkit/craftbukkit/entity/CraftHumanEntity.java
+org/bukkit/craftbukkit/CraftServerBase.java

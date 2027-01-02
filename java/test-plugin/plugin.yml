@@ -1,0 +1,15 @@
+name: RzTest
+version: 1.0
+main: dev.rz.testplugin.RzTest
+api-version: '26.3'
+author: rz
+commands:
+  hello:
+    description: Says hello
+    usage: /hello
+  tickcount:
+    description: Shows the main-thread task counter
+    usage: /tickcount
+  m3:
+    description: Milestone 3 checks
+    usage: /m3

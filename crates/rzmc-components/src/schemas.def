@@ -1,0 +1,151 @@
+def text = @text
+def sound = holderinl(sound_event, {sound_id: id, range?~: float})
+def dye = enum(white, orange, magenta, light_blue, yellow, lime, pink, gray, light_gray, cyan, purple, blue, brown, green, red, black)
+def slot_group = enum(any, mainhand, offhand, hand, feet, legs, chest, head, armor, body, saddle)
+def stack_template = alt({id: holder(item!), count: cmin(1..99) = 1, components: @patch = {}}, holder(item!), wrap(id))
+def effect_details = {amplifier: ubyte = 0, duration: int = 0, ambient: bool = false, show_particles: bool = true, show_icon: bool =! @show_particles, hidden_effect?: effect_details}
+def effect_instance = {id: holder(mob_effect), amplifier: ubyte = 0, duration: int = 0, ambient: bool = false, show_particles: bool = true, show_icon: bool =! @show_particles, hidden_effect?: effect_details}
+def effect_plain = {id: holder(mob_effect), amplifier: ubyte = 0, duration: int = 0, ambient: bool = false, show_particles: bool = true, show_icon: bool =! @show_particles, hidden_effect?^: effect_details}
+def consume_effect = dispatch(type, consume_effect_type) {
+    apply_effects = {effects: list(effect_instance), probability: float(0..1) = 1.0},
+    remove_effects = {effects: holderset(mob_effect)},
+    clear_all_effects = {},
+    teleport_randomly = {diameter: float(>0) = 16.0, directional_particles: bool = true},
+    play_sound = {sound: sound}
+}
+def container_entry = {slot: int(0..255), item: stack_template}
+def firework_explosion = {shape: enum(small_ball, large_ball, star, creeper, burst), colors: list(i32) = [], fade_colors: list(i32) = [], has_trail: bool = false, has_twinkle: bool = false}
+def swing = {type: enum(none, whack, stab) = whack, duration: int(0..) = 6}
+def filterable_str = alt({raw: str, filtered?: str}, str, wrap(raw))
+def filterable_str1024 = alt({raw: str(1024), filtered?: str(1024)}, str(1024), wrap(raw))
+def filterable_title = alt({raw: str(32), filtered?: str(32)}, str(32), wrap(raw))
+def filterable_text = alt({raw: text, filtered?: text}, text, wrap(raw))
+def block_predicate = {blocks?: holderset(block), state?: map(str, either(str, {min?: str, max?: str})), nbt?: @snbt, components: @component_map = {}, predicates: @predicates = {}}
+def pred_damage = {damage: @bounds = {}, durability: @bounds = {}}
+def pred_enchants = list({enchantments?: holderset(enchantment), levels: @bounds = {}})
+def kinetic_condition = {max_duration_ticks: int(0..), min_speed: float = 0.0, min_relative_speed: float = 0.0}
+def either_int = either(i32, id)
+def either_float = either(float, id)
+
+comp custom_data = @custom_data
+comp max_stack_size = int(1..99)
+comp max_damage = int(1..)
+comp damage = int(0..)
+comp unbreakable = unit
+comp use_effects = {can_sprint: bool = false, interact_vibrations: bool = true, speed_multiplier: float(0..1) = 0.2}
+comp custom_name = text
+comp minimum_attack_charge = float(0..1)
+comp damage_type = holder(damage_type)
+comp item_name = text
+comp item_model = id
+comp lore = list(text, 0..256)
+comp rarity = enum(common, uncommon, rare, epic)
+comp enchantments = map(holder(enchantment), cint0(1..255))
+comp attribute_modifiers = list({type: holder(attribute), id: id, amount: double, operation: enum(add_value, add_multiplied_base, add_multiplied_total), slot: slot_group = any, display: dispatch(type, enum(default, hidden, override)) {default = {}, hidden = {}, override = {value: text}} = {type: default}})
+comp can_place_on = @adventure
+comp can_break = @adventure
+comp lock[nbtnet] = {items?: holderset(item), count: @bounds = {}, components: @component_map = {}, predicates: @predicates = {}}
+comp profile = @profile
+comp custom_model_data = {floats: list(float) = [], flags: list(bool) = [], strings: list(str) = [], colors: list(alt(i32, list(float, 3..3), rgb)) = []}
+comp tooltip_display = {hide_tooltip: bool = false, hidden_components: uniq(holder(data_component_type)) = []}
+comp repair_cost = int(0..)
+comp creative_slot_lock = unit
+comp enchantment_glint_override = bool
+comp intangible_projectile[nbtnet] = unit
+comp food = {nutrition: int(0..), saturation: float, can_always_eat: bool = false}
+comp consumable = {consume_seconds: float(0..) = 1.6, animation: enum(none, eat, drink, block, bow, trident, crossbow, spyglass, toot_horn, brush, bundle, spear) = eat, sound: sound = "minecraft:entity.generic.eat", has_consume_particles: bool = true, on_consume_effects: list(consume_effect) = []}
+comp use_remainder = stack_template
+comp use_cooldown = {seconds: float(>0), cooldown_group?: id}
+comp damage_resistant = {types: holderset(damage_type)}
+comp tool = {rules: list({blocks: holderset(block), speed?: float(>0), correct_for_drops?: bool}), default_mining_speed: float = 1.0, damage_per_block: int(0..) = 1, can_destroy_blocks_in_creative: bool = true}
+comp weapon = {item_damage_per_attack: int(0..) = 1, disable_blocking_for_seconds: float(0..) = 0.0}
+comp attack_range = {min_reach: float(0..64) = 0.0, max_reach: float(0..64) = 3.0, min_creative_reach: float(0..64) = 0.0, max_creative_reach: float(0..64) = 5.0, hitbox_margin: float(0..1) = 0.3, mob_factor: float(0..2) = 1.0}
+comp enchantable = {value: cint(1..)}
+comp equippable = {slot: enum(mainhand, feet, legs, chest, head, offhand, body, saddle), equip_sound: sound = "minecraft:item.armor.equip_generic", asset_id?: id, camera_overlay?: id, allowed_entities?: holderset(entity_type), dispensable: bool = true, swappable: bool = true, damage_on_hurt: bool = true, equip_on_interact: bool = false, can_be_sheared: bool = false, shearing_sound: sound = "minecraft:item.shears.snip"}
+comp repairable = {items: holderset(item)}
+comp glider = unit
+comp tooltip_style = id
+comp death_protection = {death_effects: list(consume_effect) = []}
+comp blocks_attacks = {block_delay_seconds: float(0..) = 0.0, disable_cooldown_scale: float(0..) = 1.0, damage_reductions: list({horizontal_blocking_angle: float(>0) = 90.0, type?: holderset(damage_type), base: float, factor: float}) = [{base: 0.0, factor: 1.0}], item_damage: {threshold: float(0..), base: float, factor: float} = {threshold: 1.0, base: 0.0, factor: 1.0}, bypassed_by?: holderset(damage_type), block_sound?: sound, disabled_sound?: sound}
+comp piercing_weapon = {deals_knockback: bool = true, dismounts: bool = false, sound?: sound, hit_sound?: sound}
+comp kinetic_weapon = {contact_cooldown_ticks: int(0..) = 10, delay_ticks: int(0..) = 0, dismount_conditions?: kinetic_condition, knockback_conditions?: kinetic_condition, damage_conditions?: kinetic_condition, forward_movement: float = 0.0, damage_multiplier: float = 1.0, sound?: sound, hit_sound?: sound}
+comp attack_animation = swing
+comp interact_animation = swing
+comp additional_trade_cost = int
+comp block_transformer = holder(block_transformer)
+comp villager_food = {nutrition: int(1..)}
+comp stored_enchantments = map(holder(enchantment), cint0(1..255))
+comp dye = dye
+comp dyed_color = alt(i32, list(float, 3..3), rgb)
+comp map_id = int
+comp map_decorations[nbtnet] = map(str, {type: holder(map_decoration_type), x: double, z: double, rotation: float})
+comp map_post_processing = enum(lock, scale)
+comp charged_projectiles = list(stack_template)
+comp bundle_contents = list(stack_template)
+comp potion_contents = alt({potion?: holder(potion), custom_color?: i32, custom_effects: list(effect_plain) = [], custom_name?: str}, holder(potion), wrap(potion))
+comp potion_duration_scale = float(0..)
+comp suspicious_stew_effects = list({id: holder(mob_effect), duration?~: int = 160})
+comp writable_book_content = {pages: list(filterable_str1024, 0..100) = []}
+comp written_book_content = {title: filterable_title, author: str, generation: cint(0..3) = 0, pages: list(filterable_text) = [], resolved: bool = false}
+comp trim = {material: holderinl(trim_material, {palette_id: id, description: text}), pattern: holderinl(trim_pattern, {asset_id: id, description: text, decal: bool =! false})}
+comp debug_stick_state[nbtnet] = @debug_stick
+comp entity_data = @typed_entity
+comp bucket_entity_data = @custom_data
+comp block_entity_data = @typed_block_entity
+comp instrument = holderinl(instrument, {sound_event: sound, use_duration: float(0..), range: float(>0), durability_damage: int(0..) = 0, description: text})
+comp provides_trim_material = holderinl(trim_material, {palette_id: id, description: text})
+comp ominous_bottle_amplifier = int(0..4)
+comp jukebox_playable = holder(jukebox_song+)
+comp provides_banner_patterns = holderset(banner_pattern)
+comp recipes[nbtnet] = list(id)
+comp lodestone_tracker = {target?: @global_pos, tracked: bool = true}
+comp firework_explosion = firework_explosion
+comp fireworks = {flight_duration: ubyte = 0, explosions: list(firework_explosion, 0..256) = []}
+comp note_block_sound = id
+comp banner_patterns = list({pattern: holderinl(banner_pattern, {asset_id: id, translation_key: str}), color: dye})
+comp base_color = dye
+comp pot_decorations = {back?: stack_template, left?: stack_template, right?: stack_template, front?: stack_template}
+comp container = @container
+comp block_state = map(str, str)
+comp bees = list({entity_data: @typed_entity, ticks_in_hive: int, min_ticks_in_hive: int})
+comp sulfur_cube_content = stack_template
+comp container_loot[nbtnet] = {loot_table: id, seed: long = 0}
+comp break_sound = sound
+comp compostable = {layers: either_int}
+comp cooking_fuel = {burn_time: either_int, speed_multiplier: either_float}
+comp brewing_fuel = {uses: either_int, speed_multiplier: either_float}
+comp mob_visibility = {targeting_entity_types: holderset(entity_type), visibility: float(0..10)}
+comp villager/variant = holder(villager_type)
+comp wolf/variant = holder(wolf_variant)
+comp wolf/sound_variant = holder(wolf_sound_variant)
+comp wolf/collar = dye
+comp fox/variant = enum(red, snow)
+comp salmon/size = enum(small, medium, large) clamp
+comp parrot/variant = enum(red_blue, blue, green, yellow_blue, gray) clamp
+comp tropical_fish/pattern = enum(kob=0, sunstreak=256, snooper=512, dasher=768, brinely=1024, spotty=1280, flopper=1, stripey=257, glitter=513, blockfish=769, betty=1025, clayfish=1281)
+comp tropical_fish/base_color = dye
+comp tropical_fish/pattern_color = dye
+comp mooshroom/variant = enum(red, brown) clamp
+comp rabbit/variant = enum(brown, white, black, white_splotched, gold, salt, evil=99)
+comp pig/variant = holder(pig_variant)
+comp pig/sound_variant = holder(pig_sound_variant)
+comp cow/variant = holder(cow_variant)
+comp cow/sound_variant = holder(cow_sound_variant)
+comp chicken/variant = holder(chicken_variant)
+comp chicken/sound_variant = holder(chicken_sound_variant)
+comp zombie_nautilus/variant = holder(zombie_nautilus_variant)
+comp frog/variant = holder(frog_variant)
+comp horse/variant = enum(white, creamy, chestnut, brown, black, gray, dark_brown) wrap
+comp painting/variant = holder(painting_variant+)
+comp llama/variant = enum(creamy, white, brown, gray) clamp
+comp axolotl/variant = enum(lucy, wild, gold, cyan, blue)
+comp cat/variant = holder(cat_variant)
+comp cat/sound_variant = holder(cat_sound_variant)
+comp cat/collar = dye
+comp sheep/color = dye
+comp shulker/color = dye
+comp provides_pottery_pattern = holder(decorated_pot_pattern)
+comp sign_text_front = {messages: list(text, 4..4, fixed), filtered_messages?~: list(text, 4..4, fixed) dropeq messages, color: dye =! black, has_glowing_text: bool =! false}
+comp sign_text_back = {messages: list(text, 4..4, fixed), filtered_messages?~: list(text, 4..4, fixed) dropeq messages, color: dye =! black, has_glowing_text: bool =! false}
+comp waxed = unit
+comp cushion/color = dye

@@ -1,0 +1,352 @@
+use pumpkin_protocol::java::client::play::{
+    CInitializeWorldBorder, CSetBorderCenter, CSetBorderLerpSize, CSetBorderSize,
+    CSetBorderWarningDelay, CSetBorderWarningDistance,
+};
+use std::time::Instant;
+
+use pumpkin_util::math::boundingbox::BoundingBox;
+use pumpkin_util::math::vector3::Vector3;
+
+use crate::entity::Entity;
+use crate::net::java::JavaClient;
+
+use super::World;
+
+#[derive(Clone)]
+pub struct Worldborder {
+    pub center_x: f64,
+    pub center_z: f64,
+    pub old_diameter: f64,
+    pub new_diameter: f64,
+    pub speed: i64,
+    pub lerp_started: Option<Instant>,
+    pub portal_teleport_boundary: i32,
+    pub warning_blocks: i32,
+    pub warning_time: i32,
+    pub damage_per_block: f32,
+    pub buffer: f32,
+}
+
+impl Worldborder {
+    #[must_use]
+    pub const fn new(
+        x: f64,
+        z: f64,
+        diameter: f64,
+        speed: i64,
+        warning_blocks: i32,
+        warning_time: i32,
+    ) -> Self {
+        Self {
+            center_x: x,
+            center_z: z,
+            old_diameter: diameter,
+            new_diameter: diameter,
+            speed,
+            lerp_started: None,
+            portal_teleport_boundary: 29_999_984,
+            warning_blocks,
+            warning_time,
+            damage_per_block: 0.0,
+            buffer: 0.0,
+        }
+    }
+
+    #[must_use]
+    pub fn remaining_lerp_ticks(&self) -> i64 {
+        match self.lerp_started {
+            Some(started) if self.speed > 0 => {
+                let elapsed = (started.elapsed().as_millis() / 50) as i64;
+                (self.speed - elapsed).max(0)
+            }
+            _ => 0,
+        }
+    }
+
+    #[must_use]
+    pub fn current_diameter(&self) -> f64 {
+        let remaining = self.remaining_lerp_ticks();
+        if remaining <= 0 || self.speed <= 0 {
+            return self.new_diameter;
+        }
+        let progress = 1.0 - remaining as f64 / self.speed as f64;
+        self.old_diameter + (self.new_diameter - self.old_diameter) * progress
+    }
+
+    pub fn init_client(&self, client: &JavaClient) {
+        let remaining = self.remaining_lerp_ticks();
+        let old_diameter = if remaining > 0 {
+            self.current_diameter()
+        } else {
+            self.new_diameter
+        };
+        if let Ok(data) = client.serialize_packet(&CInitializeWorldBorder::new(
+            self.center_x,
+            self.center_z,
+            old_diameter,
+            self.new_diameter,
+            remaining.into(),
+            self.portal_teleport_boundary.into(),
+            self.warning_blocks.into(),
+            self.warning_time.into(),
+        )) {
+            client.try_enqueue_packet(data);
+        }
+    }
+
+    pub fn set_center(&mut self, world: &World, x: f64, z: f64) {
+        self.center_x = x;
+        self.center_z = z;
+
+        world.broadcast_packet_all(&CSetBorderCenter::new(self.center_x, self.center_z));
+    }
+
+    pub fn set_diameter(&mut self, world: &World, diameter: f64, millis: Option<i64>) {
+        self.old_diameter = self.current_diameter();
+        self.new_diameter = diameter;
+
+        match millis {
+            Some(millis) => {
+                let ticks = (millis / 50).max(1);
+                self.speed = ticks;
+                self.lerp_started = Some(Instant::now());
+                world.broadcast_packet_all(&CSetBorderLerpSize::new(
+                    self.old_diameter,
+                    self.new_diameter,
+                    ticks.into(),
+                ));
+            }
+            None => {
+                self.old_diameter = diameter;
+                self.speed = 0;
+                self.lerp_started = None;
+                world.broadcast_packet_all(&CSetBorderSize::new(self.new_diameter));
+            }
+        }
+    }
+
+    pub fn add_diameter(&mut self, world: &World, offset: f64, speed: Option<i64>) {
+        self.set_diameter(world, self.new_diameter + offset, speed);
+    }
+
+    pub fn set_warning_delay(&mut self, world: &World, delay: i32) {
+        self.warning_time = delay;
+
+        world.broadcast_packet_all(&CSetBorderWarningDelay::new(self.warning_time.into()));
+    }
+
+    pub fn set_warning_distance(&mut self, world: &World, distance: i32) {
+        self.warning_blocks = distance;
+
+        world.broadcast_packet_all(&CSetBorderWarningDistance::new(self.warning_blocks.into()));
+    }
+
+    pub const fn set_damage_buffer(&mut self, buffer: f32) {
+        self.buffer = buffer;
+    }
+
+    pub const fn set_damage_per_block(&mut self, damage: f32) {
+        self.damage_per_block = damage;
+    }
+
+    pub fn reset(&mut self, world: &World) {
+        self.center_x = 0.0;
+        self.center_z = 0.0;
+        self.old_diameter = 29_999_984.0;
+        self.new_diameter = 29_999_984.0;
+        self.speed = 0;
+        self.lerp_started = None;
+        self.portal_teleport_boundary = 29_999_984;
+        self.warning_blocks = 5;
+        self.warning_time = 15;
+        self.damage_per_block = 0.2;
+        self.buffer = 5.0;
+
+        world.broadcast_packet_all(&CInitializeWorldBorder::new(
+            self.center_x,
+            self.center_z,
+            self.old_diameter,
+            self.new_diameter,
+            self.speed.into(),
+            self.portal_teleport_boundary.into(),
+            self.warning_blocks.into(),
+            self.warning_time.into(),
+        ));
+    }
+
+    #[must_use]
+    pub fn get_distance_to_border(&self, x: f64, z: f64) -> f64 {
+        let half = self.new_diameter / 2.0;
+        let from_west = x - (self.center_x - half);
+        let from_east = self.center_x + half - x;
+        let from_north = z - (self.center_z - half);
+        let from_south = self.center_z + half - z;
+        from_west.min(from_east).min(from_north).min(from_south)
+    }
+
+    /// Pulls `x` and `z` just inside the border.
+    #[must_use]
+    pub fn clamp_to_bounds(&self, position: Vector3<f64>) -> Vector3<f64> {
+        let half = self.new_diameter / 2.0;
+        let inset = f64::from(1.0e-5f32);
+        Vector3::new(
+            position
+                .x
+                .clamp(self.center_x - half, self.center_x + half - inset),
+            position.y,
+            position
+                .z
+                .clamp(self.center_z - half, self.center_z + half - inset),
+        )
+    }
+
+    #[must_use]
+    pub fn is_within_bounds(&self, x: f64, z: f64, margin: f64) -> bool {
+        let half = self.new_diameter / 2.0;
+        x >= self.center_x - half - margin
+            && x < self.center_x + half + margin
+            && z >= self.center_z - half - margin
+            && z < self.center_z + half + margin
+    }
+
+    #[must_use]
+    pub fn is_inside_close_to_border(&self, entity: &Entity, bounding_box: &BoundingBox) -> bool {
+        let size = (bounding_box.max.x - bounding_box.min.x)
+            .abs()
+            .max((bounding_box.max.z - bounding_box.min.z).abs())
+            .max(1.0);
+        let pos = entity.pos.load();
+        self.get_distance_to_border(pos.x, pos.z) < size * 2.0
+            && self.is_within_bounds(pos.x, pos.z, size)
+    }
+
+    #[must_use]
+    pub fn collision_shape_contains(&self, bounding_box: &BoundingBox) -> bool {
+        let half = self.new_diameter / 2.0;
+        let min_x = (self.center_x - half).floor();
+        let max_x = (self.center_x + half).ceil();
+        let min_z = (self.center_z - half).floor();
+        let max_z = (self.center_z + half).ceil();
+        bounding_box.min.x >= min_x
+            && bounding_box.max.x <= max_x
+            && bounding_box.min.z >= min_z
+            && bounding_box.max.z <= max_z
+    }
+
+    #[must_use]
+    pub fn contains(&self, x: f64, z: f64) -> bool {
+        self.is_within_bounds(x, z, 0.0)
+    }
+
+    #[must_use]
+    pub fn distance_to_border(&self, x: f64, z: f64) -> f64 {
+        let half = self.new_diameter / 2.0;
+        let from_west = x - (self.center_x - half);
+        let from_east = (self.center_x + half) - x;
+        let from_north = z - (self.center_z - half);
+        let from_south = (self.center_z + half) - z;
+        from_west.min(from_east).min(from_north).min(from_south)
+    }
+
+    #[must_use]
+    pub fn no_border_collision(&self, x: f64, z: f64, bounding_box: &BoundingBox) -> bool {
+        let half = self.new_diameter / 2.0;
+        let x_size = bounding_box.max.x - bounding_box.min.x;
+        let z_size = bounding_box.max.z - bounding_box.min.z;
+        let margin = x_size.abs().max(z_size.abs()).max(1.0);
+        let is_inside_close_to_border = self.distance_to_border(x, z) < margin * 2.0
+            && x >= self.center_x - half - margin
+            && x < self.center_x + half + margin
+            && z >= self.center_z - half - margin
+            && z < self.center_z + half + margin;
+        !is_inside_close_to_border
+            || (bounding_box.min.x >= self.center_x - half
+                && bounding_box.max.x <= self.center_x + half
+                && bounding_box.min.z >= self.center_z - half
+                && bounding_box.max.z <= self.center_z + half)
+    }
+
+    /// Vanilla `WorldBorder.isWithinBounds(AABB)`: checks half-open `[min, max)` border bounds.
+    #[must_use]
+    pub fn is_within_bounds_aabb(&self, bounding_box: &BoundingBox) -> bool {
+        let inset = f64::from(1.0e-5f32);
+        self.is_within_bounds(bounding_box.min.x, bounding_box.min.z, 0.0)
+            && self.is_within_bounds(bounding_box.max.x - inset, bounding_box.max.z - inset, 0.0)
+    }
+
+    #[must_use]
+    pub fn contains_block(&self, x: i32, z: i32) -> bool {
+        self.contains(f64::from(x), f64::from(z))
+            && self.contains(f64::from(x + 1), f64::from(z + 1))
+    }
+
+    #[must_use]
+    pub fn contains_chunk(&self, chunk_x: i32, chunk_z: i32) -> bool {
+        let min_x = f64::from(chunk_x << 4);
+        let min_z = f64::from(chunk_z << 4);
+        let max_x = f64::from((chunk_x << 4) + 15);
+        let max_z = f64::from((chunk_z << 4) + 15);
+        self.contains(min_x, min_z) && self.contains(max_x, max_z)
+    }
+
+    /// Clamps a position into the border on the horizontal axes.
+    #[must_use]
+    pub fn clamp_to_bound(&self, x: f64, z: f64) -> (f64, f64) {
+        // Unlike `f64::clamp`, an inverted range does not panic.
+        let clamp = |value: f64, min: f64, max: f64| if value < min { min } else { value.min(max) };
+        let half = self.new_diameter / 2.0;
+        let margin = f64::from(1.0E-5f32);
+        (
+            clamp(x, self.center_x - half, self.center_x + half - margin),
+            clamp(z, self.center_z - half, self.center_z + half - margin),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pumpkin_util::math::boundingbox::BoundingBox;
+    use pumpkin_util::math::vector3::Vector3;
+
+    use super::Worldborder;
+
+    fn centered_border(diameter: f64) -> Worldborder {
+        Worldborder::new(0.0, 0.0, diameter, 0, 5, 300)
+    }
+
+    /// `/worldborder set 0` is accepted, and `f64::clamp` would panic on the inverted range.
+    #[test]
+    fn clamp_to_bound_handles_a_zero_width_border() {
+        let (x, z) = centered_border(0.0).clamp_to_bound(100.0, -100.0);
+        assert!((-1.0..=0.0).contains(&x));
+        assert!((-1.0..=0.0).contains(&z));
+    }
+
+    #[test]
+    fn is_within_bounds_aabb_checks_unrounded_border_edges() {
+        let border = centered_border(3.0); // [-1.5, 1.5)
+        let inside = BoundingBox::new(Vector3::new(-1.5, 0.0, -1.5), Vector3::new(1.5, 2.0, 1.5));
+        let crossing_max =
+            BoundingBox::new(Vector3::new(1.0, 0.0, 0.0), Vector3::new(1.51, 2.0, 1.0));
+        let outside_min =
+            BoundingBox::new(Vector3::new(-1.51, 0.0, 0.0), Vector3::new(0.0, 2.0, 1.0));
+
+        assert!(border.is_within_bounds_aabb(&inside));
+        assert!(!border.is_within_bounds_aabb(&crossing_max));
+        assert!(!border.is_within_bounds_aabb(&outside_min));
+    }
+
+    #[test]
+    fn contains_chunk_matches_chunk_edges() {
+        let border = centered_border(32.0); // [-16.0, 16.0): chunks (-1..=0, -1..=0)
+        assert!(border.contains_chunk(0, 0));
+        assert!(border.contains_chunk(-1, -1));
+        assert!(!border.contains_chunk(1, 0));
+        assert!(!border.contains_chunk(-2, 0));
+
+        let border = centered_border(200.0); // [-100, 100)
+        assert!(border.contains_chunk(5, -6));
+        assert!(!border.contains_chunk(6, 0)); // X = 96..=111
+        assert!(!border.contains_chunk(0, -7)); // Z = -112..=-97
+    }
+}

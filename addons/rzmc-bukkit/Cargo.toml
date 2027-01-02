@@ -1,0 +1,28 @@
+[package]
+name = "rzmc-bukkit"
+version.workspace = true
+description = "Bukkit and Paper plugin support for the Pumpkin server, backed by an embedded JVM."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+pumpkin-core.workspace = true
+pumpkin-data.workspace = true
+pumpkin-util.workspace = true
+pumpkin-world.workspace = true
+pumpkin-inventory.workspace = true
+pumpkin-protocol.workspace = true
+pumpkin-nbt.workspace = true
+rzmc-plugin-host.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "time"] }
+tracing.workspace = true
+bytes.workspace = true
+uuid.workspace = true
+serde_json.workspace = true
+zip.workspace = true
+base64.workspace = true
+arc-swap.workspace = true
